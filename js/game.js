@@ -281,10 +281,6 @@
             fontFamily: UI_FONT, fontSize: 13, fontWeight: "800", fill: "#fff1c4",
             letterSpacing: 2.5, stroke: "#03140f", strokeThickness: 3,
         }),
-        potCount: new PIXI.TextStyle({
-            fontFamily: UI_FONT, fontSize: 11, fontWeight: "800", fill: "#ffffff",
-            letterSpacing: 1, stroke: "#03140f", strokeThickness: 3,
-        }),
         boostBadge: new PIXI.TextStyle({
             fontFamily: UI_FONT, fontSize: 22, fontWeight: "900", fill: ["#ffffff", "#ffe07a"],
             stroke: "#3a0402", strokeThickness: 5, lineJoin: "round",
@@ -799,7 +795,7 @@
 
         update(dt) {
             if (this.spinning && this.target === null) this.pos += this.speed * dt;
-            this.blur.blurY = Math.min(11, this.speed * 0.38);
+            this.blur.blurY = Math.min(5, this.speed * 0.18);
             this.place();
         }
 
@@ -1243,68 +1239,73 @@
             this.glow.tint = POT_TINT[kind];
             this.glow.scale.set(POT_PX * 1.7 / 64);
             this.glow.y = -6;
+            // `grower` swells the pot from its foot as it fills; `holder`
+            // squashes, tips and trembles around its middle.
+            this.grower = new PIXI.Container();
+            this.grower.pivot.y = POT_PX / 2;
+            this.grower.y = POT_PX / 2;
             this.holder = new PIXI.Container();
             this.heap = new PIXI.Sprite(TEX.heaps[kind]);
             this.heap.anchor.set(0.5, 0);
-            this.heap.scale.set(POT_SCALE);
+            this.heap.scale.set(POT_SCALE * 1.4, POT_SCALE * 0.8); // a wide mound of coins
+            // The heap sits in front of the pot, cut to the opening: inside the
+            // mouth it fills the dark hole, and above the rim it is a mound.
             this.heapMask = new PIXI.Graphics();
             this.heapMask.beginFill(0xffffff);
-            this.heapMask.drawRect(-POT_PX / 2, -POT_PX * 2, POT_PX, POT_PX * 2 + MOUTH_Y + 1);
+            this.heapMask.drawRect(-POT_PX, -POT_PX * 2, POT_PX * 2, POT_PX * 2 + MOUTH_Y);
+            this.heapMask.drawEllipse(0, MOUTH_Y, 0.195 * POT_PX * 0.97, 0.038 * POT_PX);
             this.heapMask.endFill();
             this.heap.mask = this.heapMask;
             this.body = new PIXI.Sprite(TEX.pots[kind]);
             this.body.anchor.set(0.5);
             this.body.scale.set(POT_SCALE);
-            this.holder.addChild(this.heap, this.heapMask, this.body);
+            this.holder.addChild(this.body, this.heap, this.heapMask);
             this.shine = attachShine(this.holder);
             this.shine.setTexture(TEX.pots[kind], POT_SCALE);
-            // Name plate with the fill gauge, resting on the frame's top edge.
+            // Name plate of the pot's feature, resting on the frame's top edge.
+            // The pot itself shows how full it is: no numbers.
             this.plate = new PIXI.Container();
             this.plate.y = POT_PX / 2 + 4;
             const plateBg = new PIXI.Graphics();
             plateBg.beginFill(0x000000, 0.45);
-            plateBg.drawRoundedRect(-79, -15, 158, 36, 12);
+            plateBg.drawRoundedRect(-79, -12, 158, 28, 12);
             plateBg.endFill();
             plateBg.lineStyle({ width: 2.5, color: 0x8a5a12, alpha: 1 });
             plateBg.beginFill(0x052019, 0.97);
-            plateBg.drawRoundedRect(-77, -17, 154, 34, 11);
+            plateBg.drawRoundedRect(-77, -13, 154, 26, 11);
             plateBg.endFill();
             plateBg.lineStyle({ width: 1.2, color: POT_TINT[kind], alpha: 0.9 });
-            plateBg.drawRoundedRect(-74, -14, 148, 28, 9);
+            plateBg.drawRoundedRect(-74, -10, 148, 20, 8);
             this.label = makeText(POT_LABELS[kind], STYLES.potLabel);
-            this.label.y = -6;
-            this.gauge = new PIXI.Graphics();
-            this.count = makeText("", STYLES.potCount);
-            this.count.y = 8;
-            this.plate.addChild(plateBg, this.label, this.gauge, this.count);
+            this.plate.addChild(plateBg, this.label);
             this.feature = makeText("", STYLES.potFeature);
             this.feature.y = 6;
             this.feature.visible = false;
-            this.container.addChild(this.rays, this.glow, this.holder, this.plate, this.feature);
+            this.grower.addChild(this.rays, this.glow, this.holder);
+            this.container.addChild(this.grower, this.plate, this.feature);
             this.phase = Math.random() * Math.PI * 2;
+            this.squash = 1;
             this.draw();
         }
 
         fraction() { return Math.min(1, this.shown / POTS.capacity); }
 
+        // Stage of the pot (0 to 4): it changes size and heap in steps too, so
+        // progress is easy to read at a glance.
+        stage() { return Math.min(4, Math.floor(this.fraction() * 4 + 1e-6)); }
+
         draw() {
             const f = this.fraction();
-            const top = MOUTH_Y + 4 - Math.min(1.25, f) * 40;
-            this.heap.y = top - HEAP_TOP * TEX.heaps[this.kind].height * POT_SCALE;
-            const g = this.gauge;
-            g.clear();
-            g.beginFill(0x010a08, 1);
-            g.drawRoundedRect(-58, 3, 116, 10, 5);
-            g.endFill();
-            if (f > 0) {
-                g.beginFill(POT_TINT[this.kind], 1);
-                g.drawRoundedRect(-57, 4, Math.max(8, 114 * f), 8, 4);
-                g.endFill();
-                g.beginFill(0xffffff, 0.35);
-                g.drawRoundedRect(-55, 5, Math.max(4, 110 * f), 2.5, 1.2);
-                g.endFill();
-            }
-            this.count.text = `${Math.round(Math.min(this.shown, POTS.capacity))} / ${POTS.capacity}`;
+            // The heap of coins rises out of the mouth as the pot fills; an
+            // empty pot shows none.
+            const rise = f <= 0 ? -10 : 8 + f * 32;
+            const top = MOUTH_Y + 4 - rise;
+            this.heap.y = top - HEAP_TOP * TEX.heaps[this.kind].height * this.heap.scale.y;
+            this.heap.visible = f > 0;
+            // The pot swells from 80% to 118% of its size, in four steps
+            // with a smooth slope between them.
+            const swell = 0.8 + 0.3 * (this.stage() / 4) + 0.08 * f;
+            this.grower.scale.set(swell * (this.squash || 1), swell / (this.squash || 1));
         }
 
         setLevel(level, duration) {
@@ -1314,22 +1315,44 @@
 
         update(time) {
             const f = this.fraction();
-            this.glow.alpha = 0.14 + 0.42 * f + 0.06 * Math.sin(time * 0.003 + this.phase);
-            // A nearly full pot trembles.
+            const hot = Math.max(0, (f - 0.75) / 0.25);
+            this.glow.alpha = 0.14 + 0.42 * f + (0.06 + 0.22 * hot) * Math.sin(time * (0.003 + 0.006 * hot) + this.phase);
+            // A pot three quarters full trembles, harder as it nears the top.
             if (!this.busy) {
-                this.holder.rotation = f >= 0.7 ? Math.sin(time * 0.03 + this.phase) * 0.025 * (f - 0.6) : 0;
+                this.holder.rotation = f >= 0.6 ? Math.sin(time * (0.03 + 0.03 * hot) + this.phase) * (0.012 + 0.05 * hot) : 0;
             }
-            if (f > 0.45 && Math.random() < 0.02 * f && this.container.worldAlpha > 0.5) {
-                const point = toWorld(this.holder, (Math.random() - 0.5) * 30, MOUTH_Y - 6);
+            if (f > 0.3 && Math.random() < 0.03 * f + 0.06 * hot && this.container.worldAlpha > 0.5) {
+                const point = toWorld(this.holder, (Math.random() - 0.5) * 30, MOUTH_Y - 8 - 30 * f);
                 emit("spark", point.x, point.y, { tint: POT_TINT[this.kind], angle: -Math.PI / 2, speed: 40 + Math.random() * 60, life: 0.7, scale: 0.28, gravity: -30, drag: 0.97 });
+            }
+            // A nearly full pot spills a coin over its rim now and then.
+            if (hot > 0 && !this.busy && Math.random() < 0.012 * hot && this.container.worldAlpha > 0.5) {
+                const side = Math.random() < 0.5 ? -1 : 1;
+                const point = toWorld(this.holder, side * 18, MOUTH_Y - 4);
+                emit("coin", point.x, point.y, { angle: -Math.PI / 2 + side * 0.9, speed: 90 + Math.random() * 60, life: 0.9, scale: 0.09, gravity: 700 });
             }
             if (this.rays.alpha > 0) this.rays.rotation += 0.01;
         }
 
         mouth() { return toWorld(this.holder, 0, MOUTH_Y); }
 
-        bounce() {
-            tween(320, (p) => this.holder.scale.set(1 + 0.12 * Math.sin(p * Math.PI)), easeLinear);
+        // A coin drops in: the pot gulps it (squash, then stretch).
+        gulp() {
+            return tween(380, (p) => {
+                this.squash = 1 + 0.16 * Math.sin(p * Math.PI * 2) * (1 - p);
+                this.draw();
+            }, easeLinear).then(() => { this.squash = 1; this.draw(); });
+        }
+
+        // The pot reaches a new stage: it grows with a pop of light.
+        levelUp() {
+            const point = this.mouth();
+            Sound.play("potLevel", this.stage());
+            ring(point.x, point.y, POT_TINT[this.kind], 18, 80);
+            burst(point.x, point.y, 0xffe9a0, 18);
+            coinBurst(point.x, point.y - 6, 6, 1.0);
+            this.shine.sweep(420);
+            tween(520, (p) => { this.glow.scale.set(POT_PX * (1.7 + 0.9 * Math.sin(p * Math.PI)) / 64); }, easeLinear);
         }
 
         // The last coin fills the pot: it glows, trembles and shouts.
@@ -1371,7 +1394,7 @@
             this.shine.sweep(500);
             tween(1400, (p) => { this.rays.alpha = Math.min(0.75, p * 3); this.rays.scale.set(0.5 + 0.9 * easeOutCubic(p)); }, easeLinear);
             tween(420, (p) => this.holder.scale.set(1 + 0.25 * Math.sin(p * Math.PI)), easeLinear);
-            this.setLevel(0, 1100);
+            this.setLevel(0, 1400);
             if (featureText) this.showFeature(featureText);
             await wait(700 * speed(), "banner");
         }
@@ -1447,6 +1470,13 @@
         if (!game.free) return;
         freeCount.text = `${game.free.played} DE ${game.free.total}`;
         freeWon.text = fmt(game.free.won);
+    }
+
+    // The counter jumps when a new free game starts.
+    function popFreePlate() {
+        Sound.play("respin");
+        tween(320, (p) => freeCount.scale.set(1 + 0.3 * Math.sin(p * Math.PI)), easeLinear);
+        tween(420, (p) => { freeGlow.alpha = 0.55 + 0.4 * Math.sin(p * Math.PI); }, easeLinear);
     }
 
     function placeCabinet() {
@@ -2219,13 +2249,16 @@
             ring(from.x, from.y, tint, 12, 50);
             view.takeGem();
             await flyCoin(from, pot.mouth(), drop.color, { duration: 780 * speed(), from: 1, to: 0.4, lift: 170, sink: true, tag: "gems" });
+            const stageBefore = pot.stage();
             levels[drop.color] = Math.min(POTS.capacity, levels[drop.color] + 1);
-            pot.setLevel(levels[drop.color], 320);
-            pot.bounce();
+            await pot.setLevel(levels[drop.color], 260);
+            pot.gulp();
             Sound.play("potDrop", drop.color);
             const mouth = pot.mouth();
-            burst(mouth.x, mouth.y, tint, 16);
-            coinBurst(mouth.x, mouth.y - 4, 5, 1.0);
+            burst(mouth.x, mouth.y, tint, 18);
+            ring(mouth.x, mouth.y, tint, 12, 46);
+            coinBurst(mouth.x, mouth.y - 4, 7, 1.0);
+            if (pot.stage() > stageBefore && levels[drop.color] < POTS.capacity) pot.levelUp();
             if (levels[drop.color] >= POTS.capacity && !brimmed.has(drop.color)) {
                 brimmed.add(drop.color);
                 pot.brim();
@@ -2468,16 +2501,23 @@
             this.lockGlow.blendMode = PIXI.BLEND_MODES.ADD;
             this.lockGlow.scale.set((CELL * 1.35) / 64);
             this.lockGlow.alpha = 0;
-            this.spinner = new PIXI.Sprite(TEX.coins.gold);
-            this.spinner.anchor.set(0.5);
-            this.spinner.scale.set(fitScale(TEX.coins.gold) * 0.8);
-            this.spinner.alpha = 0.3;
+            // An empty cell spins like a small reel: blanks and coins with
+            // their values scroll through it until it stops.
+            this.spinner = new PIXI.Container();
             this.spinner.visible = false;
+            this.strip = [new SymbolView(), new SymbolView()];
+            this.strip.forEach((view) => { view.scale.set(0.9); this.spinner.addChild(view); });
+            this.stripCycle = [0, 0];
             this.spinMask = new PIXI.Graphics();
             this.spinMask.beginFill(0xffffff);
             this.spinMask.drawRect(-CELL / 2 + 6, -CELL / 2 + 6, CELL - 12, CELL - 12);
             this.spinMask.endFill();
             this.spinner.mask = this.spinMask;
+            this.coinMask = new PIXI.Graphics();
+            this.coinMask.beginFill(0xffffff);
+            this.coinMask.drawRect(-CELL / 2 + 6, -CELL / 2 + 6, CELL - 12, CELL - 12);
+            this.coinMask.endFill();
+            this.coinMask.visible = false;
             // The red pot's multiplier token.
             this.marker = new PIXI.Container();
             this.markerGlow = new PIXI.Sprite(TEX.glow);
@@ -2495,7 +2535,7 @@
             this.markerValue = 0;
             this.coin = new SymbolView();
             this.coin.visible = false;
-            this.container.addChild(this.bg, this.mist, this.ripple, this.lockGlow, this.spinner, this.spinMask, this.marker, this.coin);
+            this.container.addChild(this.bg, this.mist, this.ripple, this.lockGlow, this.spinner, this.spinMask, this.marker, this.coin, this.coinMask);
             this.value = null;
             this.spinning = false;
             this.offset = 0;
@@ -2531,7 +2571,11 @@
         reset(value) {
             this.value = null;
             this.spinning = false;
+            this.stopping = false;
             this.spinner.visible = false;
+            this.coin.y = 0;
+            this.coin.mask = null;
+            this.coinMask.visible = false;
             this.coin.scale.set(1);
             this.coin.alpha = 1;
             if (value) {
@@ -2587,11 +2631,42 @@
             if (!this.value) this.ripple.visible = true;
         }
 
+        // Content of a strip symbol: a gold coin with a value, or a blank.
+        fillStrip(index) {
+            const view = this.strip[index];
+            if (Math.random() < 0.42) {
+                view.set(Engine.makeCoin(rng, "gold"));
+                view.visible = true;
+            } else {
+                view.visible = false;
+            }
+        }
+
         spin() {
             if (this.value) return;
             this.spinning = true;
+            this.stopping = false;
             this.spinner.visible = true;
-            this.offset = Math.random() * CELL;
+            this.spinner.alpha = 1;
+            this.offset = Math.random() * 2;
+            this.stripCycle = [0, 0];
+            this.fillStrip(0);
+            this.fillStrip(1);
+            this.placeStrip();
+        }
+
+        // Strip symbol i sits at ((offset + i) mod 2 - 1) cells: one in view,
+        // the other entering from above. A symbol that wraps gets new content.
+        placeStrip() {
+            this.strip.forEach((view, i) => {
+                const value = this.offset + i;
+                const cycle = Math.floor(value / 2);
+                if (cycle > this.stripCycle[i]) {
+                    this.stripCycle[i] = cycle;
+                    this.fillStrip(i);
+                }
+                view.y = (value - cycle * 2 - 1) * CELL;
+            });
         }
 
         update(dt, time) {
@@ -2607,26 +2682,53 @@
                 this.ripple.scale.set(0.3 + wave * 0.7, (0.3 + wave * 0.7) * 0.6);
                 this.ripple.alpha = 0.35 * (1 - wave);
             }
-            if (!this.spinning) return;
-            this.offset += dt * CELL * 9;
-            if (this.offset > CELL * 1.4) {
-                this.offset -= CELL * 2.8;
-                this.spinner.texture = Math.random() < 0.15 ? TEX.coins.jackpot : TEX.coins.gold;
+            if (!this.spinning || this.stopping) return;
+            // Slow enough to read the values as they pass.
+            this.offset += dt * (game.turbo ? 7.5 : 6);
+            this.placeStrip();
+        }
+
+        // The small reel brakes: what is in view slides out below. Returns
+        // once it is out.
+        brake(duration) {
+            this.stopping = true;
+            const from = this.offset;
+            return tween(duration, (p) => {
+                this.offset = from + p;
+                this.placeStrip();
+            }, easeOutQuad, "bonus").then(() => {
+                this.spinning = false;
+                this.stopping = false;
+                this.spinner.visible = false;
+            });
+        }
+
+        async stopEmpty(pace) {
+            await this.brake(150 * (pace || 1));
+            tween(160, (p) => { this.bg.alpha = 0.8 + 0.2 * p; }, easeLinear);
+        }
+
+        // The coin rides the small reel into the cell and stops with a bounce.
+        async land(value, quiet, pace) {
+            if (this.spinning) {
+                const duration = 190 * (pace || 1);
+                this.showLocked(value);
+                this.coin.mask = this.coinMask;
+                this.coinMask.visible = true;
+                this.coin.y = -CELL;
+                await Promise.all([
+                    this.brake(duration),
+                    tween(duration, (p) => { this.coin.y = -CELL * (1 - p); }, easeOutBack, "bonus"),
+                ]);
+                this.coin.mask = null;
+                this.coinMask.visible = false;
+                this.coin.y = 0;
             }
-            this.spinner.y = this.offset;
-        }
-
-        stopEmpty() {
-            this.spinning = false;
-            this.spinner.visible = false;
-        }
-
-        land(value, quiet) {
             this.spinning = false;
             this.spinner.visible = false;
             this.showLocked(value);
             const tint = value.jackpot ? COIN_TINT.jackpot : 0xffb020;
-            tween(360, (p) => this.coin.scale.set(1.6 - 0.6 * p), easeOutBack);
+            tween(360, (p) => this.coin.scale.set(1.35 - 0.35 * p), easeOutBack);
             const layer = this.owner.fxLayer;
             beamIn(layer, this.container.x, this.container.y, tint);
             flashIn(layer, this.container.x, this.container.y, tint, CELL * 1.6);
@@ -2836,6 +2938,18 @@
             this.meter.showRespins(this.left, this.reserve, this.reserveMax);
         }
 
+        // Every small reel of this screen has stopped.
+        endOfSpin() {
+            Sound.play("spinEnd");
+            const edge = new PIXI.Graphics();
+            edge.lineStyle({ width: 6, color: 0xfff1c4, alpha: 1 });
+            const top = (BONUS.rows - this.openRows) * CELL;
+            edge.drawRoundedRect(2, top + 2, BOARD_W - 4, BONUS_BOARD_H - top - 4, 20);
+            edge.blendMode = PIXI.BLEND_MODES.ADD;
+            this.fxLayer.addChild(edge);
+            tween(320, (p) => { edge.alpha = 0.85 * (1 - p); }, easeOutQuad).then(() => edge.destroy());
+        }
+
         showCount() {
             this.countMeter.showText(`${this.count} / ${BONUS_CELLS} MONEDAS`, 0xffd98a);
         }
@@ -2975,42 +3089,52 @@
         return `Respins: ${describe(boards[0])} · ${boards[0].count}/${BONUS_CELLS} monedas`;
     }
 
+    // Turbo shortens the respins less than the rest of the game, so every
+    // respin can still be told apart.
+    const bonusPace = () => (game.turbo ? 0.7 : 1);
+
     async function playRounds(boards, bonus) {
         let roundIndex = 0;
         for (const entries of bonus.rounds) {
             roundIndex += 1;
+            const pace = bonusPace();
             const active = boards.filter((boardView) => entries[boardView.index]);
-            active.forEach((boardView) => { boardView.left -= 1; boardView.showRespins(); });
+            active.forEach((boardView) => { boardView.left -= 1; boardView.showRespins(); boardView.meter.pulse(); });
             Sound.play("respin");
             active.forEach((boardView) => boardView.spinRound());
             setMessage(roundMessage(boards), "feature");
-            await wait(620 * speed(), "bonus");
+            await wait(700 * pace, "bonus");
             for (const boardView of active) {
                 const entry = entries[boardView.index];
                 const landed = new Map(entry.landed.map((item) => [`${item.reel}-${item.row}`, item]));
                 const boosted = [];
+                // The small reels stop column by column, left to right.
                 for (let reel = 0; reel < REELS; reel += 1) {
                     let any = false;
+                    const stops = [];
                     for (const cell of boardView.spinningIn(reel)) {
                         const item = landed.get(`${cell.reel}-${cell.row}`);
                         if (item) {
-                            cell.land(item.value);
+                            stops.push(cell.land(item.value, false, pace));
                             if (item.boost > 1) boosted.push({ cell, boost: item.boost });
                             boardView.count += 1;
-                            boardView.showCount();
                             any = true;
                         } else {
-                            cell.stopEmpty();
+                            stops.push(cell.stopEmpty(pace));
                         }
                     }
+                    if (!stops.length) continue;
                     if (any) {
+                        await Promise.all(stops);
+                        boardView.showCount();
                         Sound.play("lock");
-                        await wait(240 * speed(), "bonus");
+                        await wait(220 * pace, "bonus");
                     } else {
                         Sound.play("tick");
-                        await wait(55 * speed(), "bonus");
+                        await wait(110 * pace, "bonus");
                     }
                 }
+                boardView.endOfSpin();
                 // Coins that landed on a multiplier are multiplied.
                 for (const { cell, boost } of boosted) {
                     setMessage(`¡Multiplicador ×${boost}! La moneda vale ahora ${coinLabel(cell.value, boost)}`, "feature");
@@ -3053,7 +3177,8 @@
                 if (entry.done) boardView.finish();
                 else boardView.showRespins();
             }
-            await wait(300 * speed(), "bonus");
+            // A clear pause marks the end of every respin, also in turbo.
+            await wait(380 * pace, "bonus");
             if (roundIndex > 400) break; // a safety net; the engine always ends sooner
         }
     }
@@ -3352,9 +3477,13 @@
             game.free.played += 1;
             updateFreePlate();
             setMessage(`Giro gratis ${game.free.played} de ${game.free.total}`, "feature");
-            await wait(260 * speed());
+            popFreePlate();
+            await wait(game.turbo ? 260 : 320);
             const before = game.roundWin;
             const result = await spinOnce(null, "free");
+            // Every free game ends with a clear beat, also in turbo.
+            Sound.play("spinEnd");
+            if (!(result.total > 0) && !result.bonusTotal) setMessage(`Giro gratis ${game.free.played} de ${game.free.total}: sin premio`, "");
             // Bonus prizes are added to the counter as they are credited.
             game.free.won += Math.max(0, game.roundWin - before - (result.bonusTotal || 0));
             updateFreePlate();
@@ -3368,7 +3497,7 @@
                     subtitle: `Ahora son ${game.free.total} giros gratis`, duration: 1500, sound: "trigger", tint: FREE_TINT,
                 });
             }
-            await wait(380 * speed(), "banner");
+            await wait(game.turbo ? 420 : 520, "banner");
         }
         const won = game.free.won;
         setState("BONUS");

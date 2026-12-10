@@ -2226,6 +2226,13 @@
         const random = seeded(kind.length * 13 + 3);
         const gems = { jade: JADE_GEM, red: RUBY_GEM, blue: SAPPHIRE_GEM }[kind];
         p.glow(50, 58, 40, POT_STYLES[kind].glow);
+        // A solid mound of darker gold behind the coins, so the heap reads
+        // as one pile with no gaps between its layers.
+        const mound = [];
+        for (let layer = 0; layer < 9; layer += 1) mound.push([50 - (30 - layer * 3.1) - 3, 95 - layer * 7]);
+        mound.push([50, 30]);
+        for (let layer = 8; layer >= 0; layer -= 1) mound.push([50 + (30 - layer * 3.1) + 3, 95 - layer * 7]);
+        p.fill(polyPath(mound), p.linear(0, 30, 0, 96, ["#c98a1c", "#7a4a08", "#3a1e04"]));
         for (let layer = 0; layer < 9; layer += 1) {
             const y = 92 - layer * 7;
             const half = 30 - layer * 3.1;

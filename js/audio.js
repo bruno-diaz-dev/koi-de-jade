@@ -358,6 +358,62 @@
             noise({ dur: 0.4, vol: 0.12, freq: 260, freqEnd: 3600, q: 0.8, attack: 0.01 });
             [0, 7, 12, 16, 19].forEach((step, index) => bell(midi(69 + step), 0.05 + index * 0.04, 0.1, 1.1));
         },
+        // A pot grows to a new stage (1 to 3): a rising sparkle, higher each step.
+        potLevel(stage) {
+            const lift = [0, 0, 3, 7, 10][Math.min(stage || 1, 4)];
+            [0, 4, 7, 12].forEach((step, index) => bell(midi(79 + lift + step), index * 0.05, 0.1, 0.6));
+            tone(110 * Math.pow(2, lift / 12), { type: "triangle", dur: 0.3, vol: 0.12, glide: 220 * Math.pow(2, lift / 12) });
+            noise({ dur: 0.3, vol: 0.05, type: "highpass", freq: 5200 });
+        },
+        // Every cell of a respin, or every reel of a free game, has stopped:
+        // a solid clack that marks the end of the spin.
+        spinEnd() {
+            tone(72, { dur: 0.26, vol: 0.42, glide: 40, attack: 0.002 });
+            tone(520, { type: "triangle", dur: 0.05, vol: 0.12 });
+            noise({ dur: 0.07, vol: 0.12, type: "bandpass", freq: 1500, q: 2 });
+        },
+        // A crowd cheers: bands of noise that swell, flutter and die away,
+        // with a couple of whistles on top.
+        cheer() {
+            const start = ctx.currentTime;
+            [[700, 0.07], [1300, 0.06], [2300, 0.045], [3600, 0.03]].forEach(([freq, vol]) => {
+                const source = ctx.createBufferSource();
+                source.buffer = noiseBuffer;
+                source.loop = true;
+                const filter = ctx.createBiquadFilter();
+                filter.type = "bandpass";
+                filter.frequency.value = freq * (0.9 + Math.random() * 0.2);
+                filter.Q.value = 0.9;
+                const gain = ctx.createGain();
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.exponentialRampToValueAtTime(vol, start + 0.35);
+                gain.gain.setValueAtTime(vol, start + 1.1);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.4);
+                // Many voices: the level flutters a little, at random.
+                const flutter = ctx.createGain();
+                flutter.gain.value = 1;
+                const lfo = ctx.createOscillator();
+                lfo.frequency.value = 5 + Math.random() * 6;
+                const depth = ctx.createGain();
+                depth.gain.value = 0.35;
+                lfo.connect(depth);
+                depth.connect(flutter.gain);
+                source.connect(filter);
+                filter.connect(flutter);
+                flutter.connect(gain);
+                gain.connect(sfxBus);
+                gain.connect(reverbSend);
+                source.start(start, Math.random() * 0.5);
+                lfo.start(start);
+                source.stop(start + 2.5);
+                lfo.stop(start + 2.5);
+            });
+            [0.25, 0.55].forEach((at, index) => {
+                const base = 1900 + index * 500;
+                tone(base, { at, dur: 0.18, vol: 0.035, glide: base * 1.5, attack: 0.03 });
+                tone(base * 1.5, { at: at + 0.22, dur: 0.3, vol: 0.03, glide: base * 1.1, attack: 0.02 });
+            });
+        },
         // The second screen of the blue pot unfolds.
         unfold() {
             noise({ dur: 0.7, vol: 0.1, freq: 300, freqEnd: 3800, q: 1.2, attack: 0.25 });
@@ -375,19 +431,45 @@
 
     /*
      * Spoken announcements ("Extra spin!") with the browser's own speech
-     * synthesis, in English, a little low and slow. Silent when the sound
-     * effects are muted or the browser has no voices.
+     * synthesis, in English, delivered like a hyped-up host: fast, high and
+     * over a crowd cheer. The most natural voice available is chosen (the
+     * "Natural" voices of Edge, then Google's, then the system's). Silent when
+     * the sound effects are muted or the browser has no voices.
      */
     let voice = null;
+    let natural = false;
+    let lastUtterance = null; // kept alive: some browsers drop an utterance that is garbage collected
     function pickVoice() {
         const synth = root.speechSynthesis;
         if (!synth) return null;
         const voices = synth.getVoices().filter((item) => /^en/i.test(item.lang));
-        return voices.find((item) => /david|guy|mark|daniel|george|ryan|male/i.test(item.name))
+        const male = /guy|andrew|brian|christopher|eric|roger|steffan|davis|ryan|thomas|david|mark|daniel|george|male/i;
+        const best = voices.find((item) => /natural|neural/i.test(item.name) && male.test(item.name))
+            || voices.find((item) => /natural|neural/i.test(item.name))
+            || voices.find((item) => /google/i.test(item.name) && /en[-_]US/i.test(item.lang))
+            || voices.find((item) => /google/i.test(item.name))
+            || voices.find((item) => male.test(item.name))
             || voices.find((item) => /en[-_]US/i.test(item.lang)) || voices[0] || null;
+        natural = Boolean(best && /natural|neural|google/i.test(best.name));
+        return best;
     }
     if (root.speechSynthesis && "onvoiceschanged" in root.speechSynthesis) {
         root.speechSynthesis.onvoiceschanged = () => { voice = pickVoice(); };
+    }
+
+    // Mobile browsers only speak after a first utterance inside a user
+    // gesture: a silent one is spoken on the first click.
+    let voicePrimed = false;
+    function primeVoice() {
+        const synth = root.speechSynthesis;
+        if (voicePrimed || !synth || typeof root.SpeechSynthesisUtterance !== "function") return;
+        voicePrimed = true;
+        try {
+            const silent = new root.SpeechSynthesisUtterance(" ");
+            silent.volume = 0;
+            synth.speak(silent);
+            if (!voice) voice = pickVoice();
+        } catch (error) { /* the voice is decorative */ }
     }
 
     function speak(text) {
@@ -395,15 +477,31 @@
         if (sfxMuted || !synth || typeof root.SpeechSynthesisUtterance !== "function") return;
         try {
             if (!voice) voice = pickVoice();
-            synth.cancel();
-            const utterance = new root.SpeechSynthesisUtterance(text);
-            if (voice) utterance.voice = voice;
-            utterance.lang = voice ? voice.lang : "en-US";
-            utterance.rate = 0.9;
-            utterance.pitch = 0.65;
-            utterance.volume = 1;
-            if (ctx) duck(1.6, 0.35);
-            synth.speak(utterance);
+            if (ensure()) {
+                duck(2.6, 0.12);
+                SOUNDS.cheer();
+            }
+            const say = () => {
+                const utterance = new root.SpeechSynthesisUtterance(text);
+                if (voice) utterance.voice = voice;
+                utterance.lang = voice ? voice.lang : "en-US";
+                // Natural voices already sound alive; the older system voices
+                // need more lift to stop sounding flat.
+                utterance.rate = natural ? 1.08 : 1.12;
+                utterance.pitch = natural ? 1.18 : 1.35;
+                utterance.volume = 1;
+                lastUtterance = utterance;
+                if (synth.paused) synth.resume();
+                synth.speak(utterance);
+            };
+            // Cancelling and speaking at once loses the new utterance in some
+            // browsers, so a queued announcement waits a moment.
+            if (synth.speaking || synth.pending) {
+                synth.cancel();
+                root.setTimeout(say, 60);
+            } else {
+                say();
+            }
         } catch (error) { /* the voice is decorative */ }
     }
 
@@ -661,9 +759,10 @@
     }
 
     root.SlotAudio = {
-        unlock: ensure,
+        unlock() { const result = ensure(); primeVoice(); return result; },
         play,
         speak,
+        primeVoice,
         anticipation,
         spinLoop,
         startMusic,

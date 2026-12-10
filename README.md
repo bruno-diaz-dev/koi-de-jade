@@ -79,7 +79,10 @@ the music, because browsers only allow audio after a user gesture.
 - **The three pots.** Most coins are gold, but some are jade, red or blue, the
   colour of a pot. When a coloured coin lands, its coloured disc flies into the
   pot of its colour and fills it by one, and a gold coin with the same value
-  stays on the board. Each pot holds 40 coins.
+  stays on the board. Each pot holds 40 coins. The pot shows how full it is
+  with no numbers: it gulps every coin that drops in, its heap of coins
+  rises out of the mouth, and it grows in four steps. Three quarters full,
+  it trembles, glows and spills a coin now and then.
   - **A full pot starts the coin bonus** with its feature, and then empties.
     If there are fewer than 6 coins on the board, the pot tips over and pours
     gold coins until there are 6. Two or three pots that fill on the same spin
@@ -100,6 +103,10 @@ the music, because browsers only allow audio after a user gesture.
   - the board becomes the bottom three rows of a 5 × 6 screen; the coins that
     started the bonus lock, and the top three rows are sealed;
   - there are 3 respins, and each new coin locks and resets them;
+  - every empty open cell spins like a small reel, with blanks and coins
+    showing their values passing through it, and the cells stop column by
+    column. A clack and a flash of the screen's edge mark the end of every
+    respin, also in turbo;
   - 10, 14 and 19 coins on a screen break the seals over rows 4, 5 and 6. Each
     row that opens also resets the respins;
   - the bonus ends when every screen runs out of respins and extra spins or
@@ -107,9 +114,15 @@ the music, because browsers only allow audio after a user gesture.
     of a screen adds the GRAND to that screen;
   - with two screens, each screen's total flies into the bonus total.
 
-The voice uses the browser's speech synthesis with an English voice. It
-follows the sound effects switch, and browsers without speech synthesis
-simply skip it.
+The voice uses the browser's speech synthesis in English, spoken fast and
+high over a crowd cheer. It picks the most natural voice available: the
+"Natural" voices of Microsoft Edge, then Google's voices in Chrome, then the
+system's. It follows the sound effects switch, and browsers without speech
+synthesis simply skip it.
+
+During free games each game starts with the counter jumping and ends with a
+clack, and turbo keeps a short pause between games so each one can be told
+apart.
 
 ### Testing the features
 
