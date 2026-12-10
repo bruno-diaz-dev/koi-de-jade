@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#03120f">
+    <meta name="description" content="Koi de Jade: tragamonedas de entretenimiento. El dinero es ficticio: no se apuesta ni se gana dinero real.">
+    <title>Koi de Jade</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%2318a070' stroke='%23ffd24d' stroke-width='6'/%3E%3Ccircle cx='25' cy='24' r='7' fill='%23fff' opacity='.7'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="css/fonts.css">
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-state="IDLE" data-mode="base">
+    <div class="app">
+        <h1 class="visually-hidden">Koi de Jade</h1>
+        <header class="topbar">
+            <div class="topbar-actions">
+                <div class="demo-wrap">
+                    <button type="button" class="tool-btn" id="demoBtn" aria-haspopup="true" aria-expanded="false" aria-controls="demoMenu" aria-label="Probar funciones" title="Probar funciones">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+                    </button>
+                    <div class="demo-menu" id="demoMenu" hidden>
+                        <p>Fuerzan la función en el siguiente giro. Cuestan una apuesta normal.</p>
+                        <button type="button" id="forceBonusBtn">
+                            <b>Bono de monedas</b>
+                            <small>6 o 7 monedas · las ollas deciden</small>
+                        </button>
+                        <button type="button" id="forceJadeBtn">
+                            <b>Bono + Olla de Jade</b>
+                            <small>5 respins en lugar de 3</small>
+                        </button>
+                        <button type="button" id="forceRedBtn">
+                            <b>Bono + Olla Roja</b>
+                            <small>Multiplicador ×2, ×3 o ×5</small>
+                        </button>
+                        <button type="button" id="forceBlueBtn">
+                            <b>Bono + Olla Azul</b>
+                            <small>Doble pantalla</small>
+                        </button>
+                        <button type="button" id="forceAllBtn">
+                            <b>Bono con las tres ollas</b>
+                            <small>Respins extra, multiplicador y doble pantalla</small>
+                        </button>
+                    </div>
+                </div>
+                <button type="button" class="icon-btn" id="paytableBtn" aria-label="Tabla de pagos" title="Tabla de pagos">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.2v.1"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="musicBtn" aria-pressed="false" aria-label="Silenciar música">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" class="on-icon"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" class="off-icon"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path d="M3 3l18 18"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="muteBtn" aria-pressed="false" aria-label="Silenciar efectos de sonido">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" class="on-icon"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" class="off-icon"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="fullscreenBtn" aria-label="Pantalla completa">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+                </button>
+            </div>
+        </header>
+
+        <main class="stage" id="stage"></main>
+
+        <section class="controls" aria-label="Controles del juego">
+            <div class="message" id="message" role="status" aria-live="polite">Cargando…</div>
+            <div class="meter meter-balance">
+                <span class="meter-label">Saldo</span>
+                <span class="meter-value" id="balance">0</span>
+                <button type="button" class="chip-btn" id="refillBtn">Recargar</button>
+            </div>
+            <div class="meter meter-bet">
+                <span class="meter-label">Apuesta</span>
+                <div class="bet-row">
+                    <button type="button" class="step-btn" id="betDown" aria-label="Bajar apuesta">−</button>
+                    <span class="meter-value" id="bet">0</span>
+                    <button type="button" class="step-btn" id="betUp" aria-label="Subir apuesta">+</button>
+                </div>
+                <div class="denom-wrap">
+                    <button type="button" class="denom-btn" id="denomBtn" aria-haspopup="true" aria-expanded="false" aria-controls="denomMenu">
+                        <span>Denominación</span> <b id="denomValue">5¢</b>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg>
+                    </button>
+                    <div class="denom-menu" id="denomMenu" hidden></div>
+                </div>
+            </div>
+            <div class="spin-cluster">
+                <div class="auto-wrap">
+                    <button type="button" class="round-btn" id="autoBtn" aria-pressed="false" aria-haspopup="true">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5"/></svg>
+                        <span>AUTO</span>
+                    </button>
+                    <div class="auto-menu" id="autoMenu" hidden></div>
+                </div>
+                <button type="button" class="spin-btn is-idle" id="spinBtn" aria-keyshortcuts="Space">
+                    <svg class="spin-ring" viewBox="0 0 100 100" aria-hidden="true">
+                        <path d="M50 14a36 36 0 0 1 33.8 23.6" />
+                        <path d="M86 50a36 36 0 0 1-23.6 33.8" />
+                        <path d="M50 86a36 36 0 0 1-33.8-23.6" />
+                        <path d="M14 50a36 36 0 0 1 23.6-33.8" />
+                    </svg>
+                    <span class="spin-text">
+                        <span id="spinLabel">GIRAR</span>
+                        <small>Espacio</small>
+                    </span>
+                </button>
+                <button type="button" class="round-btn" id="turboBtn" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>
+                    <span>TURBO</span>
+                </button>
+            </div>
+            <div class="meter meter-win">
+                <span class="meter-label">Ganancia</span>
+                <span class="meter-value win-value" id="win">0</span>
+            </div>
+            <p class="disclaimer">Juego de entretenimiento. El dinero que se muestra es ficticio: no se apuesta ni se gana dinero real.</p>
+        </section>
+    </div>
+
+    <div class="splash" id="splash">
+        <div class="splash-card">
+            <canvas id="splashLogo" class="splash-logo" role="img" aria-label="Koi de Jade" width="960" height="300"></canvas>
+            <p class="splash-tagline">En el estanque de la luna, los koi custodian las ollas de la fortuna.</p>
+            <ul class="splash-features">
+                <li>
+                    <canvas class="feature-icon" data-art="POTS" aria-hidden="true"></canvas>
+                    <b>3 ollas</b>
+                    <small>Las gemas de las monedas llenan las ollas: respins extra, multiplicador y doble pantalla</small>
+                </li>
+                <li>
+                    <canvas class="feature-icon" data-art="COIN" aria-hidden="true"></canvas>
+                    <b>Pantalla extendida</b>
+                    <small>6 monedas abren el bono; más monedas desbloquean hasta 6 filas</small>
+                </li>
+                <li>
+                    <canvas class="feature-icon" data-art="COIN_JACKPOT" aria-hidden="true"></canvas>
+                    <b>4 jackpots</b>
+                    <small>MINI, MINOR, MAJOR y GRAND</small>
+                </li>
+            </ul>
+            <button type="button" class="play-btn" id="playBtn">JUGAR</button>
+            <p class="splash-notice">
+                <strong>Juego de entretenimiento.</strong> El dinero que verás es ficticio:
+                no se apuesta ni se gana dinero real.
+            </p>
+        </div>
+    </div>
+
+    <div class="modal" id="paytable" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="paytableTitle">
+            <header class="modal-head">
+                <h2 id="paytableTitle">Tabla de pagos</h2>
+                <button type="button" class="icon-btn" id="paytableClose" aria-label="Cerrar">✕</button>
+            </header>
+            <div class="modal-body" id="paytableBody"></div>
+        </div>
+    </div>
+
+    <noscript>Este simulador necesita JavaScript.</noscript>
+
+    <script src="vendor/pixi.min.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/engine.js"></script>
+    <script src="js/art.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/game.js"></script>
+</body>
+</html>

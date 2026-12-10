@@ -1,0 +1,636 @@
+/*
+ * Koi de Jade: sound effects and generative music (Web Audio API).
+ *
+ * No audio files are needed: every sound is synthesised at run time. Browsers
+ * only allow sound after a user gesture, so the audio context is created on
+ * the first click or key press. Music and sound effects can be muted
+ * separately; both choices are remembered.
+ */
+(function (root) {
+    "use strict";
+
+    const SFX_VOLUME = 0.55;
+    const MUSIC_VOLUME = 0.3;
+    const SFX_KEY = "koi-de-jade-muted";
+    const MUSIC_KEY = "koi-de-jade-music-muted";
+
+    let ctx = null;
+    let master = null;
+    let sfxBus = null;
+    let musicBus = null;
+    let musicDuck = null;
+    let reverbSend = null;
+    let delaySend = null;
+    let noiseBuffer = null;
+    let sfxMuted = readFlag(SFX_KEY);
+    let musicMuted = readFlag(MUSIC_KEY);
+
+    function readFlag(key) {
+        try { return root.localStorage.getItem(key) === "1"; } catch (error) { return false; }
+    }
+
+    function writeFlag(key, value) {
+        try { root.localStorage.setItem(key, value ? "1" : "0"); } catch (error) { /* private mode */ }
+    }
+
+    // A decaying stereo noise burst is a convincing small-hall impulse response.
+    function makeImpulse(seconds) {
+        const length = Math.floor(ctx.sampleRate * seconds);
+        const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+        for (let channel = 0; channel < 2; channel += 1) {
+            const data = impulse.getChannelData(channel);
+            for (let i = 0; i < length; i += 1) {
+                const t = i / length;
+                data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.2);
+            }
+        }
+        return impulse;
+    }
+
+    function ensure() {
+        if (ctx) {
+            if (ctx.state === "suspended" && !document.hidden) ctx.resume();
+            return ctx;
+        }
+        const AudioContextClass = root.AudioContext || root.webkitAudioContext;
+        if (!AudioContextClass) return null;
+        ctx = new AudioContextClass();
+
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -16;
+        compressor.ratio.value = 4;
+        compressor.attack.value = 0.004;
+        compressor.release.value = 0.2;
+        compressor.connect(ctx.destination);
+        master = ctx.createGain();
+        master.gain.value = 1;
+        master.connect(compressor);
+
+        const reverb = ctx.createConvolver();
+        reverb.buffer = makeImpulse(2.6);
+        const reverbReturn = ctx.createGain();
+        reverbReturn.gain.value = 0.55;
+        reverb.connect(reverbReturn);
+        reverbReturn.connect(master);
+        reverbSend = ctx.createGain();
+        reverbSend.gain.value = 1;
+        reverbSend.connect(reverb);
+
+        sfxBus = ctx.createGain();
+        sfxBus.gain.value = sfxMuted ? 0 : SFX_VOLUME;
+        sfxBus.connect(master);
+        const sfxReverb = ctx.createGain();
+        sfxReverb.gain.value = 0.22;
+        sfxBus.connect(sfxReverb);
+        sfxReverb.connect(reverbSend);
+
+        musicDuck = ctx.createGain();
+        musicDuck.gain.value = 1;
+        musicBus = ctx.createGain();
+        musicBus.gain.value = musicMuted ? 0 : MUSIC_VOLUME;
+        musicDuck.connect(musicBus);
+        musicBus.connect(master);
+        const musicReverb = ctx.createGain();
+        musicReverb.gain.value = 0.5;
+        musicBus.connect(musicReverb);
+        musicReverb.connect(reverbSend);
+
+        // Dotted-eighth echo for the music arpeggio.
+        const delay = ctx.createDelay(1.5);
+        delay.delayTime.value = 0.42;
+        const feedback = ctx.createGain();
+        feedback.gain.value = 0.32;
+        const delayTone = ctx.createBiquadFilter();
+        delayTone.type = "lowpass";
+        delayTone.frequency.value = 2600;
+        delay.connect(delayTone);
+        delayTone.connect(feedback);
+        feedback.connect(delay);
+        delayTone.connect(musicDuck);
+        delaySend = ctx.createGain();
+        delaySend.gain.value = 0.35;
+        delaySend.connect(delay);
+
+        noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+        return ctx;
+    }
+
+    document.addEventListener("visibilitychange", () => {
+        if (!ctx) return;
+        if (document.hidden) ctx.suspend();
+        else ctx.resume();
+    });
+
+    // ------------------------------------------------------------ primitives
+
+    function envelope(gain, start, attack, peak, end) {
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), start + attack);
+        gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    }
+
+    function tone(freq, options) {
+        const { type = "sine", at = 0, time = null, dur = 0.25, vol = 0.2, attack = 0.005,
+            glide = null, lowpass = null, out = sfxBus, detune = 0 } = options || {};
+        const start = time !== null ? time : ctx.currentTime + at;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.detune.value = detune;
+        osc.frequency.setValueAtTime(freq, start);
+        if (glide) osc.frequency.exponentialRampToValueAtTime(glide, start + dur);
+        envelope(gain, start, attack, vol, start + dur);
+        if (lowpass) {
+            const filter = ctx.createBiquadFilter();
+            filter.type = "lowpass";
+            filter.frequency.value = lowpass;
+            osc.connect(filter);
+            filter.connect(gain);
+        } else {
+            osc.connect(gain);
+        }
+        gain.connect(out);
+        osc.start(start);
+        osc.stop(start + dur + 0.05);
+        return gain;
+    }
+
+    function noise(options) {
+        const { at = 0, time = null, dur = 0.2, vol = 0.15, type = "bandpass", freq = 1000,
+            freqEnd = null, q = 1, out = sfxBus, attack = null } = options || {};
+        const start = time !== null ? time : ctx.currentTime + at;
+        const source = ctx.createBufferSource();
+        source.buffer = noiseBuffer;
+        source.loop = true;
+        source.loopStart = Math.random() * 0.5;
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.Q.value = q;
+        filter.frequency.setValueAtTime(freq, start);
+        if (freqEnd) filter.frequency.exponentialRampToValueAtTime(freqEnd, start + dur);
+        const gain = ctx.createGain();
+        envelope(gain, start, attack !== null ? attack : Math.min(0.03, dur / 4), vol, start + dur);
+        source.connect(filter);
+        filter.connect(gain);
+        gain.connect(out);
+        source.start(start, source.loopStart);
+        source.stop(start + dur + 0.05);
+    }
+
+    function bell(freq, at, vol, dur) {
+        tone(freq, { at, vol, dur });
+        tone(freq * 2.01, { at, vol: vol * 0.35, dur: dur * 0.6 });
+        tone(freq * 3.02, { at, vol: vol * 0.14, dur: dur * 0.4 });
+    }
+
+    function shimmer(at, count, base, vol) {
+        for (let i = 0; i < count; i += 1) {
+            bell(base * Math.pow(2, (i * 3 + (i % 2) * 2) / 12), at + i * 0.045, vol, 0.6);
+        }
+    }
+
+    const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
+    // D major pentatonic (D E F# A B), the scale of the whole score.
+    const PENTATONIC = [587, 659, 740, 880, 988, 1175, 1319, 1480, 1760, 1976];
+
+    // Lower the music for a moment so a celebration stands out.
+    function duck(seconds, depth) {
+        if (!musicDuck) return;
+        const now = ctx.currentTime;
+        musicDuck.gain.cancelScheduledValues(now);
+        musicDuck.gain.setTargetAtTime(depth, now, 0.05);
+        musicDuck.gain.setTargetAtTime(1, now + seconds, 0.5);
+    }
+
+    // ------------------------------------------------------------ sound effects
+
+    const SOUNDS = {
+        click() {
+            tone(1250, { type: "triangle", dur: 0.05, vol: 0.09 });
+            tone(2500, { dur: 0.03, vol: 0.03 });
+        },
+        spin() {
+            noise({ dur: 0.42, vol: 0.12, freq: 260, freqEnd: 1900, q: 1.2 });
+            tone(150, { type: "triangle", dur: 0.3, vol: 0.07, glide: 330 });
+        },
+        stop(reel) {
+            const index = reel || 0;
+            tone(118 - index * 4, { dur: 0.2, vol: 0.45, glide: 46 });
+            tone(240 - index * 6, { type: "triangle", dur: 0.06, vol: 0.08 });
+            noise({ dur: 0.06, vol: 0.09, type: "highpass", freq: 2400 });
+        },
+        link() {
+            bell(1568, 0, 0.15, 0.6);
+            bell(2093, 0.06, 0.11, 0.7);
+            tone(784, { dur: 0.36, vol: 0.12 });
+            noise({ dur: 0.3, vol: 0.04, type: "highpass", freq: 6000 });
+        },
+        scatter() {
+            bell(880, 0, 0.2, 1.3);
+            bell(1320, 0.08, 0.14, 1.2);
+            bell(1760, 0.16, 0.08, 1.0);
+        },
+        win() { [523, 659, 784, 1047].forEach((freq, index) => bell(freq, index * 0.07, 0.13, 0.55)); },
+        tick() { tone(2100, { type: "square", dur: 0.02, vol: 0.022, lowpass: 5000 }); },
+        coin(at) {
+            const delay = at || 0;
+            const base = 2400 + Math.random() * 900;
+            tone(base, { at: delay, dur: 0.09, vol: 0.05 });
+            tone(base * 1.5, { at: delay + 0.03, dur: 0.12, vol: 0.035 });
+        },
+        whoosh() { noise({ dur: 0.45, vol: 0.09, freq: 400, freqEnd: 3200, q: 0.8, attack: 0.18 }); },
+        bigwin() {
+            duck(3.2, 0.25);
+            const chords = [[523, 659, 784], [587, 740, 880], [659, 831, 988], [784, 988, 1175]];
+            chords.forEach((chord, index) => chord.forEach((freq) => {
+                tone(freq, { type: "sawtooth", at: index * 0.2, dur: 0.36, vol: 0.045, lowpass: 2600 });
+                tone(freq, { type: "triangle", at: index * 0.2, dur: 0.38, vol: 0.06 });
+            }));
+            tone(65, { type: "sine", dur: 1.2, vol: 0.3, glide: 40 });
+            [1568, 1976, 2349].forEach((freq, index) => bell(freq, 0.8 + index * 0.08, 0.12, 1.4));
+            shimmer(0.9, 8, 1047, 0.05);
+        },
+        // Big win tier upgrade: GRAN (0), MEGA (1), ÉPICA (2).
+        tier(level) {
+            duck(2.5, 0.25);
+            const lift = [0, 3, 7][Math.min(level || 0, 2)];
+            [0, 4, 7, 12].forEach((step, index) => {
+                const freq = midi(72 + lift + step);
+                tone(freq, { type: "sawtooth", at: index * 0.06, dur: 0.5, vol: 0.04, lowpass: 3000 });
+                bell(freq, index * 0.06, 0.1, 0.9);
+            });
+            tone(55 * Math.pow(2, lift / 12), { dur: 0.9, vol: 0.32, glide: 38 });
+            noise({ dur: 0.7, vol: 0.06, type: "highpass", freq: 4000 });
+        },
+        trigger() {
+            duck(2.5, 0.3);
+            tone(180, { type: "sawtooth", dur: 0.9, vol: 0.08, glide: 1300, lowpass: 2000 });
+            tone(60, { dur: 1.1, vol: 0.3, glide: 38 });
+            SOUNDS.gong(0.7);
+            PENTATONIC.forEach((freq, index) => bell(freq, 0.12 + index * 0.05, 0.1, 0.5));
+        },
+        respin() {
+            tone(330, { type: "triangle", dur: 0.2, vol: 0.12, glide: 660 });
+            noise({ dur: 0.18, vol: 0.06, freq: 900, freqEnd: 2600 });
+        },
+        lock() {
+            bell(1760, 0, 0.17, 0.8);
+            tone(440, { dur: 0.32, vol: 0.18, glide: 880 });
+            tone(90, { dur: 0.25, vol: 0.25, glide: 50 });
+            noise({ dur: 0.25, vol: 0.05, type: "highpass", freq: 5000 });
+        },
+        reset() { [880, 1175, 1568].forEach((freq, index) => bell(freq, index * 0.06, 0.12, 0.45)); },
+        collect(step) {
+            const freq = 660 * Math.pow(2, Math.min(step || 0, 20) / 12);
+            bell(freq, 0, 0.12, 0.32);
+            tone(freq * 0.5, { type: "triangle", dur: 0.12, vol: 0.05 });
+        },
+        jackpot() {
+            SOUNDS.bigwin();
+            PENTATONIC.slice().reverse().forEach((freq, index) => bell(freq * 1.5, 0.3 + index * 0.06, 0.08, 0.6));
+        },
+        error() { tone(180, { type: "square", dur: 0.2, vol: 0.06, lowpass: 900 }); },
+        // A gem leaves its coin and flies to its pot.
+        gem(kind) {
+            const base = { jade: 1319, red: 1568, blue: 1760 }[kind] || 1319;
+            bell(base, 0, 0.1, 0.5);
+            bell(base * 1.5, 0.05, 0.06, 0.4);
+            tone(base / 2, { type: "triangle", dur: 0.25, vol: 0.05, glide: base / 3 });
+        },
+        // The gem lands in the pot: a porcelain clink, higher as it fills.
+        plink(level) {
+            const freq = 2093 * Math.pow(2, Math.min(level || 0, 30) / 60);
+            tone(freq, { dur: 0.16, vol: 0.06 });
+            tone(freq * 2.76, { dur: 0.1, vol: 0.025 });
+            noise({ dur: 0.05, vol: 0.04, type: "highpass", freq: 6000 });
+        },
+        // A pot trembles while it decides.
+        rattle() {
+            for (let i = 0; i < 6; i += 1) {
+                tone(1800 + Math.random() * 1400, { at: i * 0.07, dur: 0.06, vol: 0.03 });
+                noise({ at: i * 0.07, dur: 0.04, vol: 0.05, type: "bandpass", freq: 3200, q: 3 });
+            }
+            tone(70, { dur: 0.45, vol: 0.12, glide: 52 });
+        },
+        // A pot bursts open: gong, a rush of coins and a rising run.
+        potOpen(kind) {
+            duck(2.4, 0.3);
+            const lift = { jade: 0, red: 2, blue: 4 }[kind] || 0;
+            SOUNDS.gong(0.8);
+            noise({ dur: 0.6, vol: 0.12, freq: 400, freqEnd: 5200, q: 0.7, attack: 0.02 });
+            [0, 2, 4, 7, 9, 12].forEach((step, index) => bell(midi(74 + lift + step), 0.1 + index * 0.05, 0.1, 0.7));
+            for (let i = 0; i < 10; i += 1) SOUNDS.coin(0.2 + i * 0.04);
+        },
+        // A pot that stays closed: a dull wooden knock.
+        potClosed() {
+            tone(220, { type: "triangle", dur: 0.12, vol: 0.12, glide: 160 });
+            noise({ dur: 0.07, vol: 0.06, freq: 700, q: 2 });
+        },
+        // A bronze gong: inharmonic partials with a slow decay.
+        gong(level) {
+            const vol = 0.3 * (level ?? 1);
+            [[1, 1], [1.47, 0.6], [2.09, 0.45], [2.56, 0.3], [3.18, 0.2], [4.1, 0.12]].forEach(([ratio, weight]) => {
+                tone(98 * ratio, { dur: 3.2 / Math.sqrt(ratio), vol: vol * weight * 0.5, attack: 0.008, detune: (Math.random() - 0.5) * 12 });
+            });
+            tone(49, { dur: 1.6, vol: vol * 0.5, glide: 44 });
+            noise({ dur: 0.25, vol: vol * 0.25, freq: 1800, q: 0.7 });
+        },
+        // A jade seal shatters and a row of the extended screen opens.
+        seal() {
+            duck(1.6, 0.35);
+            for (let i = 0; i < 14; i += 1) {
+                tone(2600 + Math.random() * 3200, { at: Math.random() * 0.25, dur: 0.12 + Math.random() * 0.2, vol: 0.035 });
+            }
+            noise({ dur: 0.35, vol: 0.14, type: "highpass", freq: 3200, attack: 0.002 });
+            tone(80, { dur: 0.6, vol: 0.3, glide: 40 });
+            [0, 4, 7, 12].forEach((step, index) => bell(midi(81 + step), 0.18 + index * 0.06, 0.08, 0.8));
+        },
+        // The red pot's multiplier slams onto the prize.
+        multiplier() {
+            duck(2.4, 0.25);
+            SOUNDS.gong(1);
+            tone(55, { dur: 1, vol: 0.4, glide: 32 });
+            noise({ dur: 0.5, vol: 0.14, freq: 300, freqEnd: 4800, q: 0.8, attack: 0.01 });
+            shimmer(0.15, 8, 1175, 0.05);
+        },
+        // The second screen of the blue pot unfolds.
+        unfold() {
+            noise({ dur: 0.7, vol: 0.1, freq: 300, freqEnd: 3800, q: 1.2, attack: 0.25 });
+            [587, 740, 880, 1175, 1480].forEach((freq, index) => bell(freq, 0.25 + index * 0.06, 0.09, 0.8));
+        },
+    };
+
+    function play(name, argument) {
+        if (sfxMuted || !SOUNDS[name]) return;
+        if (!ensure()) return;
+        try { SOUNDS[name](argument); } catch (error) { /* audio is decorative */ }
+    }
+
+    // Held sound: returns a function that fades it out.
+    function held(build) {
+        if (sfxMuted || !ensure()) return () => {};
+        const gain = ctx.createGain();
+        gain.gain.value = 0.0001;
+        gain.connect(sfxBus);
+        const nodes = build(gain, ctx.currentTime);
+        let stopped = false;
+        return function stop() {
+            if (stopped) return;
+            stopped = true;
+            const now = ctx.currentTime;
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+            nodes.forEach((node) => { try { node.stop(now + 0.18); } catch (error) { /* already stopped */ } });
+        };
+    }
+
+    // A rising drone while a reel may complete a feature.
+    function anticipation() {
+        return held((gain, start) => {
+            const osc = ctx.createOscillator();
+            const osc2 = ctx.createOscillator();
+            const lfo = ctx.createOscillator();
+            const lfoGain = ctx.createGain();
+            const filter = ctx.createBiquadFilter();
+            osc.type = "sawtooth";
+            osc2.type = "sawtooth";
+            osc.frequency.setValueAtTime(110, start);
+            osc.frequency.exponentialRampToValueAtTime(330, start + 1.8);
+            osc2.frequency.setValueAtTime(110 * 1.5, start);
+            osc2.frequency.exponentialRampToValueAtTime(330 * 1.5, start + 1.8);
+            osc2.detune.value = 8;
+            filter.type = "lowpass";
+            filter.frequency.value = 900;
+            filter.Q.value = 4;
+            lfo.frequency.value = 9;
+            lfoGain.gain.value = 500;
+            lfo.connect(lfoGain);
+            lfoGain.connect(filter.frequency);
+            gain.gain.exponentialRampToValueAtTime(0.055, start + 0.2);
+            osc.connect(filter);
+            osc2.connect(filter);
+            filter.connect(gain);
+            [osc, osc2, lfo].forEach((node) => node.start(start));
+            return [osc, osc2, lfo];
+        });
+    }
+
+    // The reels' rolling hum while they spin.
+    function spinLoop() {
+        return held((gain, start) => {
+            const source = ctx.createBufferSource();
+            source.buffer = noiseBuffer;
+            source.loop = true;
+            const filter = ctx.createBiquadFilter();
+            filter.type = "bandpass";
+            filter.frequency.value = 520;
+            filter.Q.value = 0.9;
+            const tremolo = ctx.createGain();
+            tremolo.gain.value = 0.6;
+            const lfo = ctx.createOscillator();
+            const lfoGain = ctx.createGain();
+            lfo.frequency.value = 22;
+            lfoGain.gain.value = 0.4;
+            lfo.connect(lfoGain);
+            lfoGain.connect(tremolo.gain);
+            const hum = ctx.createOscillator();
+            hum.type = "triangle";
+            hum.frequency.value = 74;
+            const humGain = ctx.createGain();
+            humGain.gain.value = 0.35;
+            source.connect(filter);
+            filter.connect(tremolo);
+            tremolo.connect(gain);
+            hum.connect(humGain);
+            humGain.connect(gain);
+            gain.gain.exponentialRampToValueAtTime(0.07, start + 0.25);
+            [source, lfo, hum].forEach((node) => node.start(start));
+            return [source, lfo, hum];
+        });
+    }
+
+    // ------------------------------------------------------------ music
+
+    // Each mode: tempo, a four-chord progression (two bars per chord) and
+    // how busy the rhythm section is. Chords: bass root and pad voicing (MIDI).
+    const MUSIC = {
+        base: {
+            bpm: 78,
+            chords: [
+                { bass: 38, pad: [62, 66, 69], arp: [62, 64, 66, 69, 71] },
+                { bass: 35, pad: [59, 62, 66], arp: [59, 62, 64, 66, 69] },
+                { bass: 43, pad: [59, 62, 67], arp: [62, 64, 67, 69, 71] },
+                { bass: 45, pad: [61, 64, 69], arp: [61, 64, 66, 69, 73] },
+            ],
+            bassSteps: [0, 10],
+            arpSteps: [0, 3, 6, 8, 11, 14],
+            kick: [],
+            shaker: [4, 12],
+            tom: [0],
+            padCutoff: 1000,
+        },
+        bonus: {
+            bpm: 112,
+            chords: [
+                { bass: 38, pad: [62, 66, 69], arp: [62, 64, 66, 69, 71] },
+                { bass: 43, pad: [62, 67, 71], arp: [62, 67, 69, 71, 74] },
+                { bass: 47, pad: [62, 66, 71], arp: [64, 66, 71, 74, 76] },
+                { bass: 45, pad: [61, 64, 69], arp: [61, 64, 66, 69, 73] },
+            ],
+            bassSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+            arpSteps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+            kick: [0, 4, 8, 12],
+            shaker: [2, 6, 10, 14, 15],
+            tom: [7, 14],
+            padCutoff: 1400,
+        },
+    };
+    const ARP_PATTERN = [0, 2, 1, 3, 2, 4, 3, 1];
+
+    const music = { started: false, mode: "base", pending: "base", step: 0, next: 0, timer: null };
+
+    function pad(notes, time, dur, cutoff) {
+        notes.forEach((note) => {
+            [-7, 7].forEach((detune) => {
+                const osc = ctx.createOscillator();
+                const filter = ctx.createBiquadFilter();
+                const gain = ctx.createGain();
+                osc.type = "sawtooth";
+                osc.frequency.value = midi(note);
+                osc.detune.value = detune;
+                filter.type = "lowpass";
+                filter.frequency.setValueAtTime(cutoff * 0.6, time);
+                filter.frequency.linearRampToValueAtTime(cutoff, time + dur * 0.5);
+                filter.frequency.linearRampToValueAtTime(cutoff * 0.6, time + dur);
+                gain.gain.setValueAtTime(0.0001, time);
+                gain.gain.linearRampToValueAtTime(0.022, time + 0.9);
+                gain.gain.setValueAtTime(0.022, time + dur - 0.6);
+                gain.gain.linearRampToValueAtTime(0.0001, time + dur + 0.4);
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(musicDuck);
+                osc.start(time);
+                osc.stop(time + dur + 0.5);
+            });
+        });
+    }
+
+    function bass(note, time, dur) {
+        tone(midi(note), { time, dur, vol: 0.16, attack: 0.01, lowpass: 420, type: "triangle", out: musicDuck });
+        tone(midi(note) * 0.5, { time, dur, vol: 0.12, attack: 0.01, out: musicDuck });
+    }
+
+    // Zither-like pluck: the string is pressed a little sharp and released
+    // onto the note, with a bright metallic attack.
+    function pluck(note, time, vol) {
+        const freq = midi(note);
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq * 1.03, time);
+        osc.frequency.exponentialRampToValueAtTime(freq, time + 0.06);
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(freq * 8, time);
+        filter.frequency.exponentialRampToValueAtTime(freq * 1.6, time + 0.5);
+        envelope(gain, time, 0.003, vol * 0.9, time + 0.9);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(musicDuck);
+        gain.connect(delaySend);
+        osc.start(time);
+        osc.stop(time + 0.95);
+        tone(freq * 3, { time, dur: 0.08, vol: vol * 0.25, out: musicDuck });
+    }
+
+    function kick(time, vol) {
+        tone(120, { time, dur: 0.28, vol, glide: 42, attack: 0.002, out: musicDuck });
+    }
+
+    // Wood block.
+    function shaker(time, vol) {
+        tone(1100, { time, dur: 0.05, vol: vol * 1.6, attack: 0.001, out: musicDuck });
+        noise({ time, dur: 0.03, vol: vol * 0.6, freq: 2400, q: 4, out: musicDuck, attack: 0.002 });
+    }
+
+    function tom(time, vol) {
+        tone(170, { time, dur: 0.3, vol, glide: 92, attack: 0.002, out: musicDuck });
+        noise({ time, dur: 0.08, vol: vol * 0.25, freq: 900, out: musicDuck, attack: 0.002 });
+    }
+
+    function scheduleStep(step, time) {
+        const song = MUSIC[music.mode];
+        const sixteenth = 60 / song.bpm / 4;
+        const inBar = step % 16;
+        const bar = Math.floor(step / 16);
+        const chord = song.chords[Math.floor(bar / 2) % song.chords.length];
+        if (inBar === 0 && bar % 2 === 0) pad(chord.pad, time, sixteenth * 32, song.padCutoff);
+        if (song.bassSteps.includes(inBar)) bass(chord.bass, time, sixteenth * (music.mode === "bonus" ? 1.6 : 3.5));
+        if (song.arpSteps.includes(inBar)) {
+            const index = ARP_PATTERN[(step + bar) % ARP_PATTERN.length];
+            const accent = inBar % 4 === 0 ? 1 : 0.7;
+            pluck(chord.arp[index] + 12, time, 0.05 * accent);
+        }
+        if (song.kick.includes(inBar)) kick(time, 0.32);
+        if (song.shaker.includes(inBar)) shaker(time, 0.03 + (inBar % 4 === 2 ? 0.015 : 0));
+        if (song.tom.includes(inBar) && (music.mode !== "base" || bar % 2 === 1)) tom(time, 0.12);
+    }
+
+    function scheduler() {
+        if (!ctx || ctx.state !== "running") return;
+        if (music.next < ctx.currentTime - 0.25) music.next = ctx.currentTime + 0.05;
+        while (music.next < ctx.currentTime + 0.15) {
+            // Change mode only on a bar line so the music never stumbles.
+            if (music.step % 16 === 0 && music.pending !== music.mode) {
+                music.mode = music.pending;
+                music.step = 0;
+            }
+            scheduleStep(music.step, music.next);
+            music.next += 60 / MUSIC[music.mode].bpm / 4;
+            music.step += 1;
+        }
+    }
+
+    function startMusic() {
+        if (!ensure() || music.started) return;
+        music.started = true;
+        music.next = ctx.currentTime + 0.1;
+        music.step = 0;
+        music.timer = root.setInterval(scheduler, 40);
+        scheduler();
+    }
+
+    function setMusicMode(mode) {
+        if (MUSIC[mode]) music.pending = mode;
+    }
+
+    // ------------------------------------------------------------ mute
+
+    function setMuted(value) {
+        sfxMuted = Boolean(value);
+        writeFlag(SFX_KEY, sfxMuted);
+        if (ctx) sfxBus.gain.setTargetAtTime(sfxMuted ? 0 : SFX_VOLUME, ctx.currentTime, 0.02);
+    }
+
+    function setMusicMuted(value) {
+        musicMuted = Boolean(value);
+        writeFlag(MUSIC_KEY, musicMuted);
+        if (ctx) musicBus.gain.setTargetAtTime(musicMuted ? 0 : MUSIC_VOLUME, ctx.currentTime, 0.15);
+    }
+
+    root.SlotAudio = {
+        unlock: ensure,
+        play,
+        anticipation,
+        spinLoop,
+        startMusic,
+        setMusicMode,
+        setMuted,
+        isMuted: () => sfxMuted,
+        setMusicMuted,
+        isMusicMuted: () => musicMuted,
+    };
+}(window));
