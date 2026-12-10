@@ -472,12 +472,84 @@
         } catch (error) { /* the voice is decorative */ }
     }
 
+    // Recorded announcer clips (js/voice.js), decoded once on the first
+    // click. A clip plays through its own presence boost, a short slap echo
+    // and the hall reverb, louder than the effects.
+    const clips = {};
+    let clipsDecoding = false;
+    function decodeClips() {
+        if (clipsDecoding || !ctx || !root.KOI_VOICE) return;
+        clipsDecoding = true;
+        Object.keys(root.KOI_VOICE).forEach((text) => {
+            try {
+                const binary = root.atob(root.KOI_VOICE[text]);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+                const done = (buffer) => {
+                    // Skip the silence the clip starts with, so the voice
+                    // lands with the announcement on screen.
+                    const data = buffer.getChannelData(0);
+                    let first = 0;
+                    while (first < data.length && Math.abs(data[first]) < 0.01) first += 1;
+                    clips[text] = { buffer, offset: Math.max(0, first / buffer.sampleRate - 0.02) };
+                };
+                const result = ctx.decodeAudioData(bytes.buffer, done, () => {});
+                if (result && typeof result.then === "function") result.then(done, () => {});
+            } catch (error) { /* the browser voice stays as a fallback */ }
+        });
+    }
+
+    function playClip(clip) {
+        const start = ctx.currentTime + 0.02;
+        const source = ctx.createBufferSource();
+        source.buffer = clip.buffer;
+        const presence = ctx.createBiquadFilter();
+        presence.type = "peaking";
+        presence.frequency.value = 3200;
+        presence.Q.value = 0.9;
+        presence.gain.value = 4;
+        const body = ctx.createBiquadFilter();
+        body.type = "lowshelf";
+        body.frequency.value = 180;
+        body.gain.value = 3;
+        const gain = ctx.createGain();
+        gain.gain.value = 1.5;
+        source.connect(body);
+        body.connect(presence);
+        presence.connect(gain);
+        gain.connect(sfxBus);
+        const wet = ctx.createGain();
+        wet.gain.value = 0.35;
+        gain.connect(wet);
+        wet.connect(reverbSend);
+        const slap = ctx.createDelay(0.5);
+        slap.delayTime.value = 0.11;
+        const slapGain = ctx.createGain();
+        slapGain.gain.value = 0.22;
+        gain.connect(slap);
+        slap.connect(slapGain);
+        slapGain.connect(sfxBus);
+        source.start(start, clip.offset);
+    }
+
     function speak(text) {
+        if (sfxMuted) return;
+        if (ensure()) {
+            decodeClips();
+            if (clips[text]) {
+                try {
+                    duck(2.6, 0.12);
+                    SOUNDS.cheer();
+                    playClip(clips[text]);
+                    return;
+                } catch (error) { /* fall back to the browser voice */ }
+            }
+        }
         const synth = root.speechSynthesis;
-        if (sfxMuted || !synth || typeof root.SpeechSynthesisUtterance !== "function") return;
+        if (!synth || typeof root.SpeechSynthesisUtterance !== "function") return;
         try {
             if (!voice) voice = pickVoice();
-            if (ensure()) {
+            if (ctx) {
                 duck(2.6, 0.12);
                 SOUNDS.cheer();
             }
@@ -759,7 +831,7 @@
     }
 
     root.SlotAudio = {
-        unlock() { const result = ensure(); primeVoice(); return result; },
+        unlock() { const result = ensure(); primeVoice(); decodeClips(); return result; },
         play,
         speak,
         primeVoice,

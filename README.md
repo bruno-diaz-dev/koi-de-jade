@@ -114,11 +114,14 @@ the music, because browsers only allow audio after a user gesture.
     of a screen adds the GRAND to that screen;
   - with two screens, each screen's total flies into the bonus total.
 
-The voice uses the browser's speech synthesis in English, spoken fast and
-high over a crowd cheer. It picks the most natural voice available: the
-"Natural" voices of Microsoft Edge, then Google's voices in Chrome, then the
-system's. It follows the sound effects switch, and browsers without speech
-synthesis simply skip it.
+The announcer's voice is a set of recorded clips in `js/voice.js`: "Extra
+spin!", "Extra spins!", "Multipliers!", "Double screen!", "Free games!" and
+"More free games!". They were generated with the Microsoft neural voice
+`en-US-GuyNeural`, slightly faster and higher than normal, and are embedded
+as base64 MP3 so they also play from a local file. They play over a crowd
+cheer with a presence boost, a short echo and the hall reverb, and follow the
+sound effects switch. Any other text, or a browser that cannot decode the
+clips, falls back to the browser's speech synthesis.
 
 During free games each game starts with the counter jumping and ends with a
 clack, and turbo keeps a short pause between games so each one can be told
@@ -245,6 +248,7 @@ change.
 | `js/config.js` | Symbols, pays, weights, free games, coins, pots, the bonus, jackpots, paylines, denominations and bets. |
 | `js/engine.js` | Pure game logic shared by the browser and the simulator: spins, line and scatter pays, pot filling, coin pouring, multiplier cells, extra spins and the extended-screen bonus. |
 | `js/art.js` | Procedural artwork drawn on 2D canvases: symbols, the Moon Gate, gold and coloured coins, the multiplier token, the jade, red and blue porcelain pots with their heaps of coins, the seals, the night sky, the pond with pagodas, willows and cherry blossoms, swimming koi, lanterns, frame, reel drums, plaques and logo. |
+| `js/voice.js` | The announcer's recorded voice clips. |
 | `js/audio.js` | Web Audio sound effects and generative music (base and bonus moods), with reverb, delay and ducking, and the spoken announcements. |
 | `js/game.js` | PixiJS scene, reels, particles, coins flying into the pots, the full-pot ceremony, free games, the extended and double screens, multiplier cells and extra spins, win presentation, start screen, state machine and input. |
 | `tools/simulate.js` | RTP simulator (Node.js). |
