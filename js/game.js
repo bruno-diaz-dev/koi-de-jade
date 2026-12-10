@@ -1756,7 +1756,7 @@
         const idle = game.state === "IDLE" && !game.busy;
         const auto = game.autoLeft > 0;
         dom.spin.disabled = false;
-        dom.spinLabel.textContent = auto ? `PARAR (${game.autoLeft})`
+        dom.spinLabel.textContent = auto ? `PARAR (${game.autoLeft === Infinity ? "∞" : game.autoLeft})`
             : (game.state === "SPINNING" ? "PARAR" : (idle ? "GIRAR" : "SALTAR"));
         dom.spin.classList.toggle("is-stop", auto || game.state === "SPINNING");
         dom.spin.classList.toggle("is-idle", idle && !auto);
@@ -3735,6 +3735,7 @@
             const start = Engine.pourCoins(grid, rng);
             const bonus = Engine.playBonus(start.grid, bet(), rng, potState.features);
             result.bonusTotal = bonus.total;
+            result.bonusTriggered = true;
             await presentBonus(potState, start, bonus);
             setState("PAYOUT");
         }
@@ -3771,7 +3772,7 @@
         game.roundWin = 0;
         updateHUD();
         if (force) setMessage(`${FORCE_MESSAGES[force]} · costó ${fmt(cost)}`, "feature");
-        else setMessage(game.autoLeft ? `Giro automático · quedan ${game.autoLeft}` : "Buena suerte…", "");
+        else setMessage(game.autoLeft ? autoMessage() : "Buena suerte…", "");
         // A pot test leaves the pot one coin short of full.
         (POT_FORCES[force] || []).forEach((kind) => {
             game.pots[kind] = Math.max(game.pots[kind], POTS.capacity - 1);
@@ -3797,7 +3798,7 @@
         dom.win.textContent = fmt(game.roundWin);
         const quiet = !result || (!result.scatter.award && !Object.values(result.coins.drops).some(Boolean));
         if (game.roundWin <= 0 && quiet) {
-            setMessage(game.autoLeft ? `Giro automático · quedan ${game.autoLeft}` : IDLE_MESSAGE, "");
+            setMessage(game.autoLeft ? autoMessage() : IDLE_MESSAGE, "");
         }
         setState("IDLE");
         updateHUD();
@@ -3806,10 +3807,25 @@
             drawLines(result.lineWins);
             startLineCycle(result.lineWins);
         }
+        return result;
     }
 
     // ------------------------------------------------------------ auto spin
 
+    // Name of the feature a round triggered, or null for a plain spin.
+    function featureOf(result) {
+        if (!result) return null;
+        if (result.scatter.award) return "los giros gratis";
+        if (result.bonusTriggered) return "el bono de monedas";
+        return null;
+    }
+
+    function autoMessage() {
+        return game.autoLeft === Infinity ? "Giro automático hasta que se active una función"
+            : `Giro automático · quedan ${game.autoLeft}`;
+    }
+
+    // `count` is a number of spins, or Infinity to spin until a feature starts.
     async function startAuto(count) {
         if (game.state !== "IDLE" || game.busy) return;
         game.autoLeft = count;
@@ -3822,7 +3838,12 @@
             }
             game.autoLeft -= 1;
             const last = game.autoLeft === 0;
-            await playRound();
+            const untilFeature = game.autoLeft === Infinity;
+            const name = featureOf(await playRound());
+            if (untilFeature && name && game.autoLeft > 0) {
+                setMessage(`Auto detenido: se activó ${name}.`, "feature");
+                break;
+            }
             if (last) break;
             await wait(game.turbo ? 120 : 380);
         }
@@ -3936,6 +3957,21 @@
         });
         dom.autoMenu.appendChild(button);
     });
+    {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "auto-until";
+        button.textContent = "Hasta una función";
+        button.title = "Gira sin límite hasta que se activen los giros gratis o el bono";
+        button.dataset.auto = "feature";
+        button.addEventListener("click", (event) => {
+            event.stopPropagation();
+            dom.autoMenu.hidden = true;
+            Sound.play("click");
+            startAuto(Infinity);
+        });
+        dom.autoMenu.appendChild(button);
+    }
 
     function closeDemoMenu() {
         dom.demoMenu.hidden = true;

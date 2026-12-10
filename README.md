@@ -45,7 +45,7 @@ the music, because browsers only allow audio after a user gesture.
 |---|---|
 | **GIRAR** or the Space bar | Spin. While the reels spin, stop them at once. During a celebration, skip it. |
 | **TURBO** | Faster spins and celebrations. |
-| **AUTO** | 10, 25, 50 or 100 automatic spins. Press AUTO or GIRAR again to stop. |
+| **AUTO** | 10, 25, 50 or 100 automatic spins, or **Hasta una función**, which spins with no limit and stops by itself when a feature starts. Press AUTO or GIRAR again to stop. |
 | **Denominación** | Value of one credit: 5¢, 10¢, 25¢, 50¢ or $1. |
 | **−** / **+** | Credits per spin: 50, 100, 150, 200, 250 or 500, over 20 lines. |
 | **Recargar** | Adds $2,000.00 to the balance, for free. |

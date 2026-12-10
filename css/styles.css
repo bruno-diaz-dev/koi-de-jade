@@ -436,6 +436,7 @@ body[data-state="BONUS"] .controls {
     white-space: nowrap;
 }
 .auto-menu button:hover { border-color: var(--gold); background: rgba(255, 210, 77, 0.12); }
+.auto-menu .auto-until { margin-top: 2px; border-color: rgba(255, 210, 77, 0.45); color: #ffd24d; }
 
 .spin-btn {
     position: relative;
