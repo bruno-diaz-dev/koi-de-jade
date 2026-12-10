@@ -292,27 +292,12 @@
             PENTATONIC.slice().reverse().forEach((freq, index) => bell(freq * 1.5, 0.3 + index * 0.06, 0.08, 0.6));
         },
         error() { tone(180, { type: "square", dur: 0.2, vol: 0.06, lowpass: 900 }); },
-        // A gem leaves its coin and flies to its pot.
+        // The colour of a coin leaves it and flies to its pot.
         gem(kind) {
             const base = { jade: 1319, red: 1568, blue: 1760 }[kind] || 1319;
             bell(base, 0, 0.1, 0.5);
             bell(base * 1.5, 0.05, 0.06, 0.4);
             tone(base / 2, { type: "triangle", dur: 0.25, vol: 0.05, glide: base / 3 });
-        },
-        // The gem lands in the pot: a porcelain clink, higher as it fills.
-        plink(level) {
-            const freq = 2093 * Math.pow(2, Math.min(level || 0, 30) / 60);
-            tone(freq, { dur: 0.16, vol: 0.06 });
-            tone(freq * 2.76, { dur: 0.1, vol: 0.025 });
-            noise({ dur: 0.05, vol: 0.04, type: "highpass", freq: 6000 });
-        },
-        // A pot trembles while it decides.
-        rattle() {
-            for (let i = 0; i < 6; i += 1) {
-                tone(1800 + Math.random() * 1400, { at: i * 0.07, dur: 0.06, vol: 0.03 });
-                noise({ at: i * 0.07, dur: 0.04, vol: 0.05, type: "bandpass", freq: 3200, q: 3 });
-            }
-            tone(70, { dur: 0.45, vol: 0.12, glide: 52 });
         },
         // A pot bursts open: gong, a rush of coins and a rising run.
         potOpen(kind) {
@@ -322,11 +307,6 @@
             noise({ dur: 0.6, vol: 0.12, freq: 400, freqEnd: 5200, q: 0.7, attack: 0.02 });
             [0, 2, 4, 7, 9, 12].forEach((step, index) => bell(midi(74 + lift + step), 0.1 + index * 0.05, 0.1, 0.7));
             for (let i = 0; i < 10; i += 1) SOUNDS.coin(0.2 + i * 0.04);
-        },
-        // A pot that stays closed: a dull wooden knock.
-        potClosed() {
-            tone(220, { type: "triangle", dur: 0.12, vol: 0.12, glide: 160 });
-            noise({ dur: 0.07, vol: 0.06, freq: 700, q: 2 });
         },
         // A bronze gong: inharmonic partials with a slow decay.
         gong(level) {
@@ -355,6 +335,29 @@
             noise({ dur: 0.5, vol: 0.14, freq: 300, freqEnd: 4800, q: 0.8, attack: 0.01 });
             shimmer(0.15, 8, 1175, 0.05);
         },
+        // A coloured coin drops into its pot: a falling chime and a splash of coins.
+        potDrop(kind) {
+            const base = { jade: 1319, red: 1568, blue: 1760 }[kind] || 1319;
+            [0, 1, 2].forEach((step) => bell(base * Math.pow(0.84, step), step * 0.045, 0.08, 0.4));
+            for (let i = 0; i < 4; i += 1) SOUNDS.coin(0.12 + i * 0.035);
+            tone(190, { type: "triangle", dur: 0.16, vol: 0.09, glide: 120, at: 0.1 });
+        },
+        // A pot is full: a rising roar and a gong.
+        potFull(kind) {
+            duck(2.6, 0.25);
+            const lift = { jade: 0, red: 2, blue: 4 }[kind] || 0;
+            noise({ dur: 1.1, vol: 0.12, freq: 200, freqEnd: 4800, q: 0.9, attack: 0.6 });
+            tone(65, { dur: 1.2, vol: 0.2, glide: 130, attack: 0.5 });
+            [0, 4, 7, 12, 16].forEach((step, index) => bell(midi(72 + lift + step), 0.6 + index * 0.07, 0.11, 0.9));
+            SOUNDS.gong(0.7);
+        },
+        // The stinger under a spoken announcement.
+        announce() {
+            duck(2.2, 0.2);
+            tone(55, { dur: 0.9, vol: 0.38, glide: 36, attack: 0.004 });
+            noise({ dur: 0.4, vol: 0.12, freq: 260, freqEnd: 3600, q: 0.8, attack: 0.01 });
+            [0, 7, 12, 16, 19].forEach((step, index) => bell(midi(69 + step), 0.05 + index * 0.04, 0.1, 1.1));
+        },
         // The second screen of the blue pot unfolds.
         unfold() {
             noise({ dur: 0.7, vol: 0.1, freq: 300, freqEnd: 3800, q: 1.2, attack: 0.25 });
@@ -366,6 +369,42 @@
         if (sfxMuted || !SOUNDS[name]) return;
         if (!ensure()) return;
         try { SOUNDS[name](argument); } catch (error) { /* audio is decorative */ }
+    }
+
+    // ------------------------------------------------------------ voice
+
+    /*
+     * Spoken announcements ("Extra spin!") with the browser's own speech
+     * synthesis, in English, a little low and slow. Silent when the sound
+     * effects are muted or the browser has no voices.
+     */
+    let voice = null;
+    function pickVoice() {
+        const synth = root.speechSynthesis;
+        if (!synth) return null;
+        const voices = synth.getVoices().filter((item) => /^en/i.test(item.lang));
+        return voices.find((item) => /david|guy|mark|daniel|george|ryan|male/i.test(item.name))
+            || voices.find((item) => /en[-_]US/i.test(item.lang)) || voices[0] || null;
+    }
+    if (root.speechSynthesis && "onvoiceschanged" in root.speechSynthesis) {
+        root.speechSynthesis.onvoiceschanged = () => { voice = pickVoice(); };
+    }
+
+    function speak(text) {
+        const synth = root.speechSynthesis;
+        if (sfxMuted || !synth || typeof root.SpeechSynthesisUtterance !== "function") return;
+        try {
+            if (!voice) voice = pickVoice();
+            synth.cancel();
+            const utterance = new root.SpeechSynthesisUtterance(text);
+            if (voice) utterance.voice = voice;
+            utterance.lang = voice ? voice.lang : "en-US";
+            utterance.rate = 0.9;
+            utterance.pitch = 0.65;
+            utterance.volume = 1;
+            if (ctx) duck(1.6, 0.35);
+            synth.speak(utterance);
+        } catch (error) { /* the voice is decorative */ }
     }
 
     // Held sound: returns a function that fades it out.
@@ -624,6 +663,7 @@
     root.SlotAudio = {
         unlock: ensure,
         play,
+        speak,
         anticipation,
         spinLoop,
         startMusic,

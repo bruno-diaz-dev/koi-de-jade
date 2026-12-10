@@ -2,8 +2,9 @@
 
 A free slot machine simulator built with PixiJS v7. It has five reels, three
 rows and 20 paylines. The coin bonus plays on an extended screen that grows
-from three to six rows. Three pots above the reels fill up with gems, and when
-they open they add extra respins, a multiplier or a second screen.
+from three to six rows. Three pots above the reels fill up with coloured coins, and
+a full pot starts the bonus with extra spins, multiplier cells or a second
+screen. Three Moon Gates award free games.
 
 > **Entertainment only.** Amounts are shown in Mexican pesos so the game
 > feels like a real machine, but the money is fictitious and the balance can be
@@ -48,8 +49,8 @@ the music, because browsers only allow audio after a user gesture.
 | **Denominación** | Value of one credit: 5¢, 10¢, 25¢, 50¢ or $1. |
 | **−** / **+** | Credits per spin: 50, 100, 150, 200, 250 or 500, over 20 lines. |
 | **Recargar** | Adds $2,000.00 to the balance, for free. |
-| **Probar funciones** | Forces the next spin to start the coin bonus (see below). |
-| **Pagos** | Paytable: symbol pays for the current bet, the pots, the bonus rules, jackpots and the 20 line diagrams. |
+| **Probar funciones** | Forces the next spin to start the free games, the coin bonus or a full pot (see below). |
+| **Pagos** | Paytable: symbol pays for the current bet, the free games, the pots, the bonus rules, jackpots and the 20 line diagrams. |
 | Note button | Music on or off. The choice is remembered. |
 | Speaker button | Sound effects on or off. The choice is remembered. |
 | Frame button | Full screen. |
@@ -58,20 +59,40 @@ the music, because browsers only allow audio after a user gesture.
 ### Features
 
 - **WILD** appears on reels 2 to 4 and substitutes for every symbol except the
-  coin. Five WILDs on a line pay their own prize.
+  coin and the Moon Gate. Five WILDs on a line pay their own prize.
+- **Puerta de la Luna (Moon Gate, the scatter).** At most one lands on each
+  reel. Three, four or five anywhere pay 2×, 10× or 50× the total bet and
+  award 8, 12 or 20 **free games**.
+- **Free games** are played at the bet that won them and cost nothing:
+  - their reels land more coins, and about a quarter of the coins are
+    coloured, so the pots fill much faster;
+  - line pays are doubled (×2);
+  - three or more Moon Gates during free games add the same number of free
+    games again;
+  - the coin bonus can start during free games, and the free games resume
+    after it;
+  - a counter replaces the logo while they run, and a summary shows the total
+    at the end.
 - **Moneda de la Fortuna (coin).** Each coin shows a credit value (1× to 15×
   the total bet) or a jackpot label: MINI, MINOR or MAJOR. Six or more coins
   anywhere on the board start the **coin bonus**.
-- **The three pots.** In the base game a coin can carry a jade, ruby or
-  sapphire gem. The gem flies into the pot of its colour and fills it by one;
-  each pot holds 30 gems. When the coin bonus starts, each pot may open. The
-  fuller it is, the likelier it opens, and a full pot always opens. An open pot
-  empties; a closed one keeps its gems for the next bonus. More than one pot
-  can open, including all three.
-  - **Olla de Jade: extra respins.** The bonus starts with 5 respins instead
-    of 3, and every new coin resets them to 5.
-  - **Olla Roja: multiplier.** The whole bonus prize is multiplied by ×2, ×3
-    or ×5. A roulette on the pot picks the value.
+- **The three pots.** Most coins are gold, but some are jade, red or blue, the
+  colour of a pot. When a coloured coin lands, its coloured disc flies into the
+  pot of its colour and fills it by one, and a gold coin with the same value
+  stays on the board. Each pot holds 40 coins.
+  - **A full pot starts the coin bonus** with its feature, and then empties.
+    If there are fewer than 6 coins on the board, the pot tips over and pours
+    gold coins until there are 6. Two or three pots that fill on the same spin
+    combine their features in one bonus.
+  - **Olla de Jade: extra spins.** The bonus brings 3 reserve spins, shown as
+    gold lamps next to the respin lamps. When the 3 respins run out, a reserve
+    spin is played instead, announced on screen and by a voice as
+    **EXTRA SPIN**. If a coin lands on it, the respins return to 3.
+  - **Olla Roja: multiplier cells.** Two empty cells of each screen carry a
+    multiplier token: ×2, ×3, ×4, ×5 or ×10. A coin that lands on one is worth
+    its prize times the multiplier and keeps a ×N badge. The token then jumps
+    to another empty open cell with a new value. Multiplier cells land a coin
+    more often than plain cells.
   - **Olla Azul: double screen.** A second screen unfolds next to the first,
     or below it on a phone, with a copy of the starting coins. It plays its own
     respins and unlocks its own rows.
@@ -81,22 +102,26 @@ the music, because browsers only allow audio after a user gesture.
   - there are 3 respins, and each new coin locks and resets them;
   - 10, 14 and 19 coins on a screen break the seals over rows 4, 5 and 6. Each
     row that opens also resets the respins;
-  - the bonus ends when every screen runs out of respins or fills all 30
-    cells. Every coin is then collected, and filling all 30 cells of a screen
-    adds the GRAND to that screen;
-  - with two screens, each screen's total flies into the bonus total, and then
-    the red pot's multiplier, if it opened, multiplies it.
+  - the bonus ends when every screen runs out of respins and extra spins or
+    fills all 30 cells. Every coin is then collected, and filling all 30 cells
+    of a screen adds the GRAND to that screen;
+  - with two screens, each screen's total flies into the bonus total.
+
+The voice uses the browser's speech synthesis with an English voice. It
+follows the sound effects switch, and browsers without speech synthesis
+simply skip it.
 
 ### Testing the features
 
-The **Probar funciones** menu in the top bar forces the next spin to land 6 or
-7 coins and start the coin bonus:
+The **Probar funciones** menu in the top bar forces the next spin:
 
-- **Bono de monedas**: the pots open or stay closed according to their level,
-  as in normal play.
-- **Bono + Olla de Jade**, **Bono + Olla Roja**, **Bono + Olla Azul**: that
-  pot opens.
-- **Bono con las tres ollas**: all three pots open.
+- **Giros gratis**: three Moon Gates land and the free games start.
+- **Bono de monedas**: 6 or 7 coins land and start the coin bonus; the pots
+  keep their level.
+- **Llenar la Olla de Jade**, **Llenar la Olla Roja**, **Llenar la Olla
+  Azul**: that pot is one coin from full and a coin of its colour lands, so it
+  fills and starts the bonus with its feature.
+- **Llenar las tres ollas**: one coin of each colour fills all three pots.
 
 Forced spins cost a normal bet and are labelled as test spins. They are not
 part of the RTP measurement.
@@ -110,8 +135,8 @@ The browser console also exposes `window.KoiDeJade` (`game`, `reels`, `pots`,
 |---|---|
 | `IDLE` | Waiting for a spin. Bet, denomination, refill and test spins are available. |
 | `SPINNING` | The reels are spinning. GIRAR or Space stops them. |
-| `PAYOUT` | Gems drop into the pots, and wins are shown and credited. |
-| `BONUS` | The pots decide and the coin bonus is running. |
+| `PAYOUT` | Coloured coins drop into the pots, and wins are shown and credited. |
+| `BONUS` | A full pot is celebrated, the coin bonus is running, or the free games start or end. Each free game spins through `SPINNING` and `PAYOUT`. |
 
 The state is not shown on screen; it drives which controls are enabled.
 
@@ -135,16 +160,16 @@ The bet is split over the 20 lines. Every `PAYTABLE` value is even, which keeps
 every line pay a whole number of centavos. The denomination and the credits can
 only change between spins.
 
-The pot levels do not depend on the bet. Gems collected at one bet still count
-after the bet changes.
+The pot levels do not depend on the bet. Coins collected at one bet still
+count after the bet changes.
 
 ## Mathematics
 
 Every outcome is decided by `js/engine.js` before the reels move; the
 animation only presents it. Play uses `crypto.getRandomValues`.
-`tools/simulate.js` runs the same engine with a seeded generator and carries
-the pot levels from spin to spin, as in play, so the simulated RTP is the RTP
-of the game on screen.
+`tools/simulate.js` runs the same engine with a seeded generator, carries the
+pot levels from spin to spin and plays every free game, as in play, so the
+simulated RTP is the RTP of the game on screen.
 
 ```sh
 node tools/simulate.js 3000000 7
@@ -154,18 +179,20 @@ With the current configuration (3,000,000 spins, seed 7):
 
 | Measure | Value |
 |---|---|
-| Simulated RTP | 96.72% |
-| Base game lines | 56.47% |
-| Coin bonus | 40.24% |
-| Hit frequency | 26.60% of spins |
-| Coin bonus | 1 in 149 spins, 60.1× the total bet on average |
-| Bonus with no pot open | 45.5% of bonuses, 28.4× on average |
-| One, two or three pots open | 35.8%, 14.3% and 4.5% of bonuses |
-| Each pot opens | about 26% of bonuses |
-| Red pot multiplier | ×2 66%, ×3 26%, ×5 8% |
-| Rows reached per screen | 3 rows 66.0%, 4 rows 18.4%, 5 rows 8.4%, 6 rows 7.3% |
-| Full screen (GRAND) | 1 in 125,000 spins |
-| Largest win | 3,513× the total bet |
+| Simulated RTP | 96.61% |
+| Base game lines | 52.90% |
+| Coin bonus (base game) | 36.98% |
+| Free games (everything won in them, coin bonuses included) | 6.73% |
+| Hit frequency | 25.64% of spins |
+| Free games | 1 in 282 spins, 8.3 games and 18.9× the total bet on average |
+| Coin bonus | 1 in 94 spins, 34.8× the total bet on average |
+| Bonus started by coins / by a full pot | 1 in 158 / 1 in 234 spins |
+| Each pot fills | about 1 in 685 spins |
+| Bonus with no pot, jade, red, blue | 27.9×, 37.9×, 68.5× and 53.7× on average |
+| Multiplier coins per red bonus | 3.05 (×2 40%, ×3 27%, ×4 16%, ×5 12%, ×10 5%) |
+| Rows reached per screen | 3 rows 68.8%, 4 rows 18.4%, 5 rows 7.8%, 6 rows 5.0% |
+| Full screen (GRAND) | 1 in 93,750 spins |
+| Largest win | 1,322× the total bet |
 
 Neither the bet nor the denomination changes the RTP, because every pay scales
 with the bet.
@@ -178,14 +205,18 @@ change.
 | Parameter | Effect |
 |---|---|
 | `PAYTABLE` | Line pays, in multiples of the line bet. Raising them raises the base game RTP. Keep them even so line pays stay in whole centavos. |
-| `BASE_WEIGHTS` | Chance of each symbol in each cell, per reel. More high symbols or WILDs pay more; a higher `COIN` weight makes the bonus more frequent. |
+| `BASE_WEIGHTS` | Chance of each symbol in each cell, per reel. More high symbols or WILDs pay more; a higher `COIN` weight makes the bonus more frequent, and a higher `SCATTER` weight the free games. |
 | `COIN.values` | Coin values (multiples of the total bet) and their weights, including the jackpot coins. |
-| `COIN.colors` | Chance that a base game coin carries a jade, ruby or sapphire gem. Higher values fill the pots faster. |
-| `POTS.capacity` | Gems that fill a pot (30). |
-| `POTS.base`, `POTS.curve` | Chance that a pot opens: `base + (1 − base) × (level / capacity)^curve`. |
-| `POTS.multipliers` | Red pot multipliers and their weights. |
-| `BONUS.trigger` | Coins needed to start the bonus (6). |
-| `BONUS.respins`, `BONUS.extraRespins` | Respins granted and restored by each new coin (3), or with the jade pot open (5). |
+| `COIN.colors` | Chance that a base game coin is jade, red or blue instead of gold. Higher values fill the pots faster. |
+| `POTS.capacity` | Coins that fill a pot (40). |
+| `POTS.reserveSpins` | Extra spins brought by the jade pot (3). |
+| `POTS.markers`, `POTS.markerChance` | Multiplier cells per screen with the red pot (2), and the chance that one lands a coin on a respin. |
+| `POTS.multipliers` | Values of the multiplier cells and their weights. |
+| `FREE_GAMES.awards`, `FREE_GAMES.pays` | Free games and pay (multiples of the total bet) for 3, 4 and 5 Moon Gates. |
+| `FREE_GAMES.weights`, `FREE_GAMES.colors` | Reel weights and coin colours during free games. |
+| `FREE_GAMES.lineMultiplier` | Multiplier on line pays during free games (×2). |
+| `BONUS.trigger` | Coins needed to start the bonus (6), and the coins a full pot completes. |
+| `BONUS.respins` | Respins granted and restored by each new coin (3). |
 | `BONUS.rows`, `BONUS.startRows`, `BONUS.unlock` | Size of the extended screen, rows open at the start, and the coins that unlock each further row (10, 14, 19). |
 | `BONUS.respinChance` | Chance that an empty open cell lands a coin on a respin. The strongest lever for bonus RTP and full screens. |
 | `JACKPOTS` | MINI, MINOR, MAJOR and GRAND, in multiples of the total bet. |
@@ -198,11 +229,11 @@ change.
 | `index.html` | Page, console, start screen and paytable dialog. |
 | `css/styles.css` | Layout, console and the responsive rules for mobile and desktop. |
 | `css/fonts.css` | Cinzel and Barlow Condensed (Latin subset), embedded as data URLs so they also load from `file://`. |
-| `js/config.js` | Symbols, pays, weights, coins, pots, the bonus, jackpots, paylines, denominations and bets. |
-| `js/engine.js` | Pure game logic shared by the browser and the simulator: spins, line pays, gems, pot openings and the extended-screen bonus. |
-| `js/art.js` | Procedural artwork drawn on 2D canvases: symbols, coins and gems, the jade, red and blue porcelain pots with their heaps of coins, the seals, the night sky, the pond with pagodas, willows and cherry blossoms, swimming koi, lanterns, frame, reel drums, plaques and logo. |
-| `js/audio.js` | Web Audio sound effects and generative music (base and bonus moods), with reverb, delay and ducking. |
-| `js/game.js` | PixiJS scene, reels, particles, gems flying into the pots, the pot ceremony, the extended and double screens, win presentation, start screen, state machine and input. |
+| `js/config.js` | Symbols, pays, weights, free games, coins, pots, the bonus, jackpots, paylines, denominations and bets. |
+| `js/engine.js` | Pure game logic shared by the browser and the simulator: spins, line and scatter pays, pot filling, coin pouring, multiplier cells, extra spins and the extended-screen bonus. |
+| `js/art.js` | Procedural artwork drawn on 2D canvases: symbols, the Moon Gate, gold and coloured coins, the multiplier token, the jade, red and blue porcelain pots with their heaps of coins, the seals, the night sky, the pond with pagodas, willows and cherry blossoms, swimming koi, lanterns, frame, reel drums, plaques and logo. |
+| `js/audio.js` | Web Audio sound effects and generative music (base and bonus moods), with reverb, delay and ducking, and the spoken announcements. |
+| `js/game.js` | PixiJS scene, reels, particles, coins flying into the pots, the full-pot ceremony, free games, the extended and double screens, multiplier cells and extra spins, win presentation, start screen, state machine and input. |
 | `tools/simulate.js` | RTP simulator (Node.js). |
 | `vendor/pixi.min.js` | PixiJS 7.4.2 (MIT licence, see `vendor/PIXI-LICENSE.txt`). |
 | `vendor/fonts/` | SIL Open Font License texts for Cinzel and Barlow Condensed. |

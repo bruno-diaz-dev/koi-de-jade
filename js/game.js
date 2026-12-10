@@ -19,7 +19,7 @@
     const Engine = window.SlotEngine;
     const Sound = window.SlotAudio;
     const { DISPLAY_FONT, UI_FONT } = window.SlotArt;
-    const { REELS, ROWS, SYMBOLS, PAYTABLE, PAYLINES, JACKPOTS, DEMO, COIN, POTS, BONUS } = CONFIG;
+    const { REELS, ROWS, SYMBOLS, PAYTABLE, PAYLINES, JACKPOTS, DEMO, COIN, POTS, BONUS, FREE_GAMES } = CONFIG;
     const BONUS_CELLS = Engine.BONUS_CELLS;
     const ROW_OFFSET = Engine.ROW_OFFSET;
 
@@ -54,7 +54,9 @@
     const COIN_TINT = { gold: 0xffc040, jade: 0x3aff9a, red: 0xff4a3a, blue: 0x4aa0ff, jackpot: 0xc070ff };
     const POT_TINT = { jade: 0x3aff9a, red: 0xff4a3a, blue: 0x4aa0ff };
     const POT_NAMES = { jade: "OLLA DE JADE", red: "OLLA ROJA", blue: "OLLA AZUL" };
-    const POT_LABELS = { jade: "RESPINS EXTRA", red: "MULTIPLICADOR", blue: "DOBLE PANTALLA" };
+    const POT_LABELS = { jade: "EXTRA SPINS", red: "MULTIPLICADORES", blue: "DOBLE PANTALLA" };
+    const FREE_TINT = 0x9a8aff;
+    const FREE_LOOK = 0.5; // blend of the night towards the bonus palette during free games
     const LOW_SYMBOLS = new Set(["A", "K", "Q", "J"]);
     const LINE_COLORS = PAYLINES.map((_, index) => hslToHex((index * 137.5 + 40) % 360, 0.9, 0.62));
     const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -117,6 +119,8 @@
         denomIndex: Math.max(0, DEMO.denominations.indexOf(DEMO.defaultDenomination)),
         betIndex: Math.max(0, DEMO.betCredits.indexOf(DEMO.defaultBetCredits)),
         pots: Engine.emptyPots(),
+        mode: "base", // "free" while free games run
+        free: null,
         turbo: false,
         autoLeft: 0,
         roundWin: 0,
@@ -202,6 +206,7 @@
         glow: tex(art.glow),
         spark: tex(art.spark),
         coin: tex(art.coin),
+        multToken: tex(art.multToken),
         shard: tex(art.shard),
         petal: tex(art.petal),
         lantern: tex(art.skyLantern),
@@ -279,6 +284,20 @@
         potCount: new PIXI.TextStyle({
             fontFamily: UI_FONT, fontSize: 11, fontWeight: "800", fill: "#ffffff",
             letterSpacing: 1, stroke: "#03140f", strokeThickness: 3,
+        }),
+        boostBadge: new PIXI.TextStyle({
+            fontFamily: UI_FONT, fontSize: 22, fontWeight: "900", fill: ["#ffffff", "#ffe07a"],
+            stroke: "#3a0402", strokeThickness: 5, lineJoin: "round",
+        }),
+        markerValue: new PIXI.TextStyle({
+            fontFamily: DISPLAY_FONT, fontSize: 50, fontWeight: "bold", ...gold("#3a0402"), strokeThickness: 8,
+            dropShadow: true, dropShadowColor: "#000000", dropShadowBlur: 6, dropShadowDistance: 2, dropShadowAlpha: 0.8,
+        }),
+        announce: new PIXI.TextStyle({
+            fontFamily: DISPLAY_FONT, fontSize: 76, fontWeight: "bold",
+            fill: ["#ffffff", "#c8ffe6", "#3affb0", "#0a7a4c"], fillGradientStops: [0, 0.35, 0.7, 1],
+            stroke: "#02140c", strokeThickness: 9, lineJoin: "round",
+            dropShadow: true, dropShadowColor: "#3affb0", dropShadowBlur: 22, dropShadowDistance: 0, dropShadowAlpha: 0.9,
         }),
         potFeature: new PIXI.TextStyle({
             fontFamily: DISPLAY_FONT, fontSize: 36, fontWeight: "bold", ...gold("#2a0a02"), strokeThickness: 7,
@@ -613,8 +632,8 @@
         return cell.color || "gold";
     }
 
-    function coinLabel(value) {
-        return value.jackpot ? value.jackpot : fmtShort(Engine.coinCredits(value, bet()));
+    function coinLabel(value, boost) {
+        return value.jackpot ? value.jackpot : fmtShort(Engine.coinCredits(value, bet(), boost));
     }
 
     function fitScale(texture, size) {
@@ -634,13 +653,22 @@
             this.label.y = 3;
             this.addChild(this.halo, this.sprite);
             this.shine = attachShine(this);
-            this.addChild(this.label);
+            // A coin multiplied by the red pot wears its multiplier as a badge.
+            this.badge = new PIXI.Container();
+            const badgeToken = new PIXI.Sprite(TEX.multToken);
+            badgeToken.anchor.set(0.5);
+            badgeToken.scale.set(48 / TEX.multToken.width);
+            this.badgeText = makeText("", STYLES.boostBadge);
+            this.badge.addChild(badgeToken, this.badgeText);
+            this.badge.position.set(SYMBOL_DISPLAY * 0.36, -SYMBOL_DISPLAY * 0.34);
+            this.badge.visible = false;
+            this.addChild(this.label, this.badge);
             this.cell = null;
             this.kind = null;
             this.phase = Math.random() * Math.PI * 2;
         }
 
-        // `kindOverride` shows a coin without its gem once the gem has flown.
+        // `kindOverride` shows a coloured coin as gold once its colour has flown to the pot.
         set(cell, kindOverride) {
             this.cell = cell;
             if (cell.id === "COIN") {
@@ -652,7 +680,10 @@
                 this.halo.visible = true;
                 const jackpot = Boolean(cell.value.jackpot);
                 this.label.style = jackpot ? STYLES.coinJackpot : STYLES.coin;
-                this.label.text = coinLabel(cell.value);
+                const boost = cell.boost || 1;
+                this.label.text = coinLabel(cell.value, boost);
+                this.badge.visible = boost > 1;
+                this.badgeText.text = `×${boost}`;
                 // Keep the value inside the coin's glass window.
                 this.label.scale.set(1);
                 this.label.scale.set(Math.min(1, (SYMBOL_DISPLAY * 0.6) / Math.max(1, this.label.width)));
@@ -663,6 +694,7 @@
                 this.sprite.texture = TEX.symbols[cell.id];
                 this.halo.visible = false;
                 this.label.visible = false;
+                this.badge.visible = false;
                 coinViews.delete(this);
             }
             const scale = fitScale(this.sprite.texture);
@@ -670,6 +702,7 @@
             this.shine.setTexture(this.sprite.texture, scale);
         }
 
+        // The colour of the coin flies into its pot; a gold coin stays behind.
         takeGem() {
             if (this.cell && this.cell.id === "COIN") this.set(this.cell, "gold");
         }
@@ -683,8 +716,8 @@
     }
 
     function randomCell(reel) {
-        const id = Engine.randomSymbol(reel, rng);
-        return id === "COIN" ? Engine.makeCoin(rng) : { id };
+        const id = Engine.randomSymbol(reel, rng, game.mode);
+        return id === "COIN" ? Engine.makeCoin(rng, null, game.mode) : { id };
     }
 
     // ------------------------------------------------------------ reels
@@ -1182,8 +1215,8 @@
     // ------------------------------------------------------------ pots
 
     /*
-     * The three pots above the reels. Each gem that lands flies into the pot
-     * of its colour; the coins heaped inside rise out of the mouth as the pot
+     * The three pots above the reels. The colour of each coloured coin that
+     * lands flies into the pot of that colour; the coins heaped inside rise out of the mouth as the pot
      * fills. The body and the heap are separate sprites: the heap sits behind
      * the body and is clipped at the mouth.
      */
@@ -1299,16 +1332,27 @@
             tween(320, (p) => this.holder.scale.set(1 + 0.12 * Math.sin(p * Math.PI)), easeLinear);
         }
 
-        // Shake while the pot decides whether it opens.
-        rattle(duration) {
+        // The last coin fills the pot: it glows, trembles and shouts.
+        brim() {
+            const point = this.mouth();
+            Sound.play("potFull", this.kind);
+            flashScreen(0.25, POT_TINT[this.kind]);
+            shake(6, 420);
+            ring(point.x, point.y, POT_TINT[this.kind], 22, 90);
+            burst(point.x, point.y, 0xffe9a0, 26);
+            coinBurst(point.x, point.y, 10, 1.2);
+            this.shine.sweep(500);
+            tween(900, (p) => { this.rays.alpha = Math.min(0.6, p * 2); this.rays.scale.set(0.4 + 0.5 * easeOutCubic(p)); }, easeLinear);
+            this.showFeature("¡LLENA!");
+        }
+
+        // Tip the pot towards the board while it pours coins.
+        tip(direction, duration) {
             this.busy = true;
-            Sound.play("rattle");
             return tween(duration, (p) => {
-                const amount = 0.04 + 0.09 * p;
-                this.holder.rotation = Math.sin(p * 46) * amount;
-                this.holder.y = -Math.abs(Math.sin(p * 23)) * 5 * p;
-                this.glow.alpha = 0.3 + 0.6 * p;
-            }, easeLinear).then(() => {
+                this.holder.rotation = direction * 0.55 * Math.sin(p * Math.PI);
+                this.holder.y = -10 * Math.sin(p * Math.PI);
+            }, easeInOutSine).then(() => {
                 this.holder.rotation = 0;
                 this.holder.y = 0;
                 this.busy = false;
@@ -1330,12 +1374,6 @@
             this.setLevel(0, 1100);
             if (featureText) this.showFeature(featureText);
             await wait(700 * speed(), "banner");
-        }
-
-        stayClosed() {
-            Sound.play("potClosed");
-            tween(500, (p) => { this.body.tint = lerpColor(0xffffff, 0x8a8a8a, Math.sin(p * Math.PI)); }, easeLinear)
-                .then(() => { this.body.tint = 0xffffff; });
         }
 
         showFeature(text) {
@@ -1365,10 +1403,56 @@
     const worldBase = { x: 0, y: 0 };
     const screenSize = { w: 0, h: 0 };
     const BONUS_PLAQUE_Y = 36;
-    const cabinet = { bonus: 0 }; // 0..1: logo away and jackpots moved up for the bonus
+    const cabinet = { bonus: 0, free: 0 }; // 0..1: logo away and jackpots moved up for the bonus; free games counter in
+
+    // Free games counter, in place of the logo while they run.
+    const freePlate = new PIXI.Container();
+    const freeGlow = new PIXI.Sprite(TEX.glow);
+    freeGlow.anchor.set(0.5);
+    freeGlow.blendMode = PIXI.BLEND_MODES.ADD;
+    freeGlow.tint = FREE_TINT;
+    freeGlow.alpha = 0.55;
+    freeGlow.scale.set(640 / 64, 150 / 64);
+    const freeBg = new PIXI.Graphics();
+    freeBg.beginFill(0x000000, 0.45);
+    freeBg.drawRoundedRect(-282, -32, 564, 70, 34);
+    freeBg.endFill();
+    freeBg.lineStyle({ width: 3, color: 0xc8902a, alpha: 1 });
+    freeBg.beginFill(0x0c0830, 0.96);
+    freeBg.drawRoundedRect(-280, -35, 560, 70, 33);
+    freeBg.endFill();
+    freeBg.lineStyle({ width: 1.6, color: FREE_TINT, alpha: 1 });
+    freeBg.drawRoundedRect(-275, -30, 550, 60, 28);
+    freeBg.lineStyle(0);
+    freeBg.beginFill(0xffffff, 0.08);
+    freeBg.drawRoundedRect(-262, -27, 524, 24, 12);
+    freeBg.endFill();
+    const freeTitle = makeText("GIROS GRATIS", STYLES.meter);
+    freeTitle.position.set(-150, -12);
+    const freeCount = makeText("", STYLES.meterNumber);
+    freeCount.position.set(-150, 13);
+    const freeWonLabel = makeText("GANADO", STYLES.meter);
+    freeWonLabel.position.set(150, -12);
+    const freeWon = makeText("", STYLES.meterNumber);
+    freeWon.position.set(150, 13);
+    const freeDivider = new PIXI.Graphics();
+    freeDivider.beginFill(0xc8902a, 0.8);
+    freeDivider.drawRect(-1, -22, 2, 44);
+    freeDivider.endFill();
+    freePlate.addChild(freeGlow, freeBg, freeDivider, freeTitle, freeCount, freeWonLabel, freeWon);
+    freePlate.visible = false;
+    world.addChildAt(freePlate, world.getChildIndex(logoGroup) + 1);
+
+    function updateFreePlate() {
+        if (!game.free) return;
+        freeCount.text = `${game.free.played} DE ${game.free.total}`;
+        freeWon.text = fmt(game.free.won);
+    }
 
     function placeCabinet() {
-        logoGroup.alpha = 1 - cabinet.bonus;
+        logoGroup.alpha = (1 - cabinet.bonus) * (1 - cabinet.free);
+        freePlate.alpha = cabinet.free * (1 - cabinet.bonus);
+        freePlate.visible = freePlate.alpha > 0.01;
         plaqueRow.y = PLAQUE_Y + (BONUS_PLAQUE_Y - PLAQUE_Y) * cabinet.bonus;
         plaqueRow.alpha = bonusLayout.hidePlaques ? 1 - cabinet.bonus : 1;
     }
@@ -1391,6 +1475,7 @@
         const frameX = (design.w - FRAME_W) / 2;
         board.position.set(frameX, FRAME_Y);
         logoGroup.position.set(design.w / 2, LOGO_Y);
+        freePlate.position.set(design.w / 2, LOGO_Y);
         if (builtCompact !== compact) {
             builtCompact = compact;
             buildPlaques();
@@ -1587,6 +1672,7 @@
             red: $("forceRedBtn"),
             blue: $("forceBlueBtn"),
             all: $("forceAllBtn"),
+            free: $("forceFreeBtn"),
         },
         mute: $("muteBtn"),
         music: $("musicBtn"),
@@ -1773,7 +1859,7 @@
 
     function describeLine(win) {
         const name = SYMBOLS[win.symbol].name.replace(/ \(.*\)$/, "");
-        return `Línea ${win.line + 1}: ${win.count}× ${name} · ${fmt(win.pay)}`;
+        return `Línea ${win.line + 1}: ${win.count}× ${name} · ${fmt(win.pay)}${win.multiplier > 1 ? ` (×${win.multiplier})` : ""}`;
     }
 
     function shineCells(cells) {
@@ -1798,7 +1884,8 @@
     }
 
     async function presentWins(result) {
-        const lit = uniqueCells(result.lineWins.flatMap((win) => win.cells));
+        const scatterPay = result.scatter && result.scatter.pay ? result.scatter : null;
+        const lit = uniqueCells(result.lineWins.flatMap((win) => win.cells).concat(scatterPay ? scatterPay.cells : []));
         highlightCells(lit);
         drawLines(result.lineWins);
         shineCells(lit);
@@ -1808,8 +1895,10 @@
         });
         Sound.play("win");
         const best = result.lineWins.slice().sort((a, b) => b.pay - a.pay)[0];
-        const more = result.lineWins.length > 1 ? ` · ${result.lineWins.length} líneas` : "";
-        setMessage(`Ganaste ${fmt(result.total)} · ${describeLine(best)}${more}`, "win");
+        const parts = [];
+        if (best) parts.push(`${describeLine(best)}${result.lineWins.length > 1 ? ` · ${result.lineWins.length} líneas` : ""}`);
+        if (scatterPay) parts.push(`${scatterPay.count}× ${SYMBOLS.SCATTER.name} · ${fmt(scatterPay.pay)}`);
+        setMessage(`Ganaste ${fmt(result.total)} · ${parts.join(" · ")}`, "win");
         const from = game.roundWin - result.total;
         if (result.total >= DEMO.bigWinMultiple * bet()) {
             await bigWin(result.total);
@@ -2021,6 +2110,10 @@
                 Sound.play("link");
             } else if (cell.id === "WILD") {
                 burst(point.x, point.y, 0x3affb0, 8);
+            } else if (cell.id === "SCATTER") {
+                flash(x, y, FREE_TINT, CELL * 1.4);
+                ring(point.x, point.y, 0xd8d0ff, 16, 70);
+                Sound.play("scatter");
             }
         });
     }
@@ -2032,9 +2125,12 @@
         await Promise.all(starts);
         const landings = [];
         let coinsSoFar = 0;
+        let scattersSoFar = 0;
         for (let index = 0; index < REELS; index += 1) {
             let delay = index === 0 ? 440 * speed() : 160 * speed();
-            const anticipate = !game.quickStop && index > 0 && coinsSoFar >= BONUS.trigger - 2 && coinsSoFar < BONUS.trigger;
+            // Tease the next reel when the bonus or the free games are close.
+            const coinTease = coinsSoFar >= BONUS.trigger - 2 && coinsSoFar < BONUS.trigger;
+            const anticipate = !game.quickStop && index > 0 && (coinTease || scattersSoFar >= 2);
             if (anticipate) {
                 delay += 1100 * speed();
                 startAnticipation(index);
@@ -2044,6 +2140,7 @@
             const column = grid[index];
             landings.push(reels[index].stop(column).then(() => onReelLanded(index, column)));
             coinsSoFar += column.filter((cell) => cell.id === "COIN").length;
+            scattersSoFar += column.filter((cell) => cell.id === "SCATTER").length;
         }
         await Promise.all(landings);
         stopLoop();
@@ -2056,101 +2153,152 @@
         skip("reels");
     }
 
-    // ------------------------------------------------------------ gems into the pots
+    // ------------------------------------------------------------ coins into the pots
 
-    // Every gem on a landed coin flies into the pot of its colour.
-    async function dropGems(grid, finalLevels) {
-        const gems = [];
-        grid.forEach((column, reel) => column.forEach((cell, row) => {
-            if (cell.id === "COIN" && POT_TINT[cell.color]) gems.push({ reel, row, color: cell.color });
-        }));
-        if (!gems.length) { game.pots = finalLevels; return; }
-        const levels = { ...game.pots };
-        const gemOffset = (11 - 50) / 100 * SYMBOL_DISPLAY;
-        await Promise.all(gems.map((gem, index) => wait(index * 120 * speed()).then(() => {
-            const view = reels[gem.reel].viewAt(gem.row);
-            const cell = cellWorld(gem.reel, gem.row);
-            const from = { x: cell.x, y: cell.y + gemOffset };
-            const pot = pots[gem.color];
-            const tint = POT_TINT[gem.color];
-            view.takeGem();
-            Sound.play("gem", gem.color);
-            burst(from.x, from.y, tint, 12);
-            return comet(from, pot.mouth(), tint, 680 * speed(), { tag: "gems", size: 0.85, lift: 150 }).then(() => {
-                levels[gem.color] = Math.min(POTS.capacity, levels[gem.color] + 1);
-                pot.setLevel(levels[gem.color], 320);
-                pot.bounce();
-                Sound.play("plink", levels[gem.color]);
-                const mouth = pot.mouth();
-                burst(mouth.x, mouth.y, tint, 14);
-            });
-        })));
-        game.pots = finalLevels;
-        POTS.order.forEach((kind) => { if (Math.round(pots[kind].shown) !== finalLevels[kind]) pots[kind].setLevel(finalLevels[kind], 200); });
-        if (gems.length) setMessage(gems.length === 1 ? `Una gema cae en la ${POT_NAMES[gems[0].color]}` : `${gems.length} gemas caen en las ollas`, "");
+    /*
+     * A coin flying through the world: it rises, spins on its edge and
+     * follows a curve to `to`. With `sink` it drops into a pot's mouth from
+     * above and fades as it goes in.
+     */
+    function flyCoin(from, to, kind, options) {
+        const o = options || {};
+        const texture = TEX.coins[kind];
+        const sprite = new PIXI.Sprite(texture);
+        sprite.anchor.set(0.5);
+        const halo = new PIXI.Sprite(TEX.glow);
+        halo.anchor.set(0.5);
+        halo.blendMode = PIXI.BLEND_MODES.ADD;
+        halo.tint = COIN_TINT[kind];
+        fxWorld.addChild(halo, sprite);
+        const base = fitScale(texture);
+        const start = o.from ?? 1;
+        const end = o.to ?? 0.45;
+        const lift = o.lift ?? 150;
+        const tint = COIN_TINT[kind];
+        // Over the pot and then straight down into it, or a plain arc.
+        const control = o.sink
+            ? { x: to.x + (from.x - to.x) * 0.18, y: Math.min(from.y, to.y) - lift }
+            : { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - lift };
+        const turns = o.turns ?? 2.5;
+        return tween(o.duration || 700, (p) => {
+            const q = 1 - p;
+            const x = q * q * from.x + 2 * q * p * control.x + p * p * to.x;
+            const y = q * q * from.y + 2 * q * p * control.y + p * p * to.y;
+            const scale = base * (start + (end - start) * p) * (p < 0.12 ? 1 + 0.25 * Math.sin((p / 0.12) * Math.PI) : 1);
+            sprite.position.set(x, y);
+            sprite.scale.set(scale * Math.max(0.18, Math.abs(Math.cos(p * Math.PI * turns))), scale);
+            halo.position.set(x, y);
+            halo.scale.set(scale * 2.2);
+            halo.alpha = 0.7;
+            if (o.sink && p > 0.78) {
+                const fade = (p - 0.78) / 0.22;
+                sprite.alpha = 1 - fade;
+                halo.alpha = 0.7 * (1 - fade);
+            }
+            if (p < 1 && Math.random() < 0.8) emit("spark", x, y, { tint, speed: 30, life: 0.4, scale: 0.35, gravity: 0, drag: 0.9 });
+        }, easeInOutQuad, o.tag || "banner").then(() => { sprite.destroy(); halo.destroy(); });
     }
 
-    // ------------------------------------------------------------ pot ceremony
+    // Every coloured coin on the board flies into the pot of its colour, and
+    // the pot fills up. A pot that reaches its capacity brims over.
+    async function dropCoins(grid, potState) {
+        const drops = [];
+        grid.forEach((column, reel) => column.forEach((cell, row) => {
+            if (cell.id === "COIN" && POT_TINT[cell.color]) drops.push({ reel, row, color: cell.color });
+        }));
+        if (!drops.length) return;
+        const levels = { ...game.pots };
+        const brimmed = new Set();
+        await Promise.all(drops.map((drop, index) => wait(index * 170 * speed(), "gems").then(async () => {
+            const view = reels[drop.reel].viewAt(drop.row);
+            const from = cellWorld(drop.reel, drop.row);
+            const pot = pots[drop.color];
+            const tint = POT_TINT[drop.color];
+            Sound.play("gem", drop.color);
+            burst(from.x, from.y, tint, 14);
+            ring(from.x, from.y, tint, 12, 50);
+            view.takeGem();
+            await flyCoin(from, pot.mouth(), drop.color, { duration: 780 * speed(), from: 1, to: 0.4, lift: 170, sink: true, tag: "gems" });
+            levels[drop.color] = Math.min(POTS.capacity, levels[drop.color] + 1);
+            pot.setLevel(levels[drop.color], 320);
+            pot.bounce();
+            Sound.play("potDrop", drop.color);
+            const mouth = pot.mouth();
+            burst(mouth.x, mouth.y, tint, 16);
+            coinBurst(mouth.x, mouth.y - 4, 5, 1.0);
+            if (levels[drop.color] >= POTS.capacity && !brimmed.has(drop.color)) {
+                brimmed.add(drop.color);
+                pot.brim();
+            }
+        })));
+        POTS.order.forEach((kind) => {
+            if (Math.round(pots[kind].shown) !== potState.filled[kind]) pots[kind].setLevel(potState.filled[kind], 200);
+        });
+        if (potState.full.length) {
+            setMessage(potState.full.length === 1 ? `¡La ${POT_NAMES[potState.full[0]]} está llena!` : "¡Las ollas están llenas!", "feature");
+        } else {
+            setMessage(drops.length === 1 ? `Una moneda cae en la ${POT_NAMES[drops[0].color]}` : `${drops.length} monedas caen en las ollas`, "");
+        }
+    }
 
-    const FEATURE_TEXT = {
-        jade: () => `${BONUS.extraRespins} respins en lugar de ${BONUS.respins}`,
-        red: (features) => `todo el premio ×${features.multiplier}`,
-        blue: () => "doble pantalla",
+    // ------------------------------------------------------------ full pots
+
+    const FEATURE = {
+        jade: {
+            pot: `+${POTS.reserveSpins} SPINS`, title: "EXTRA SPINS", voice: "Extra spins!",
+            text: `${POTS.reserveSpins} spins de reserva: cuando se acaben los respins, se juega uno más`,
+        },
+        red: {
+            pot: "×2 A ×10", title: "MULTIPLICADORES", voice: "Multipliers!",
+            text: `${POTS.markers} casillas con multiplicador: la moneda que cae ahí se multiplica y el multiplicador salta a otra casilla`,
+        },
+        blue: {
+            pot: "DOBLE", title: "DOBLE PANTALLA", voice: "Double screen!",
+            text: "una segunda pantalla con las mismas monedas, que juega por su cuenta",
+        },
     };
 
-    // The red pot spins through its multipliers and settles on the one drawn.
-    async function multiplierRoulette(pot, value) {
-        const values = POTS.multipliers.map((entry) => entry.value);
-        const steps = 11 + values.indexOf(value);
-        for (let i = 0; i <= steps; i += 1) {
-            const shown = i === steps ? value : values[i % values.length];
-            pot.showFeature(`×${shown}`);
-            Sound.play("collect", i);
-            await wait(60 + 300 * Math.pow(i / steps, 2.4), "banner");
+    // Each full pot bursts open, announces its feature and empties.
+    async function potCeremony(full) {
+        for (const kind of full) {
+            const pot = pots[kind];
+            const feature = FEATURE[kind];
+            setMessage(`¡${POT_NAMES[kind]} llena! ${feature.title}: ${feature.text}`, "feature");
+            await pot.open(feature.pot);
+            Sound.play("announce");
+            Sound.speak(feature.voice);
+            await banner({
+                kicker: `${POT_NAMES[kind]} LLENA`, title: feature.title, subtitle: feature.text,
+                duration: 1400, sound: "win", tint: POT_TINT[kind],
+            });
         }
-        pot.showFeature(`×${value}`);
-        const point = pot.mouth();
-        Sound.play("lock");
-        flashScreen(0.3, POT_TINT.red);
-        ring(point.x, point.y - 60, 0xffd24d, 22, 90);
-        burst(point.x, point.y - 60, POT_TINT.red, 24);
-        await wait(500 * speed(), "banner");
     }
 
-    async function potCeremony(opened) {
-        const pace = game.turbo || game.autoLeft ? 0.6 : 1;
-        setMessage("Las ollas de la fortuna deciden…", "feature");
-        for (const kind of POTS.order) {
-            const pot = pots[kind];
-            await pot.rattle(850 * pace);
-            if (opened.open[kind]) {
-                if (kind === "red") {
-                    await pot.open(null);
-                    await multiplierRoulette(pot, opened.features.multiplier);
-                } else {
-                    await pot.open(kind === "jade" ? `${BONUS.extraRespins} RESPINS` : "DOBLE");
-                }
-                setMessage(`¡Se abre la ${POT_NAMES[kind]}! ${FEATURE_TEXT[kind](opened.features)}`, "feature");
-            } else {
-                pot.stayClosed();
-            }
-            await wait(280 * pace, "banner");
-        }
-        const list = POTS.order.filter((kind) => opened.open[kind]).map((kind) => FEATURE_TEXT[kind](opened.features));
-        if (list.length) {
-            await banner({
-                kicker: list.length === 1 ? "SE ABRIÓ UNA OLLA" : `SE ABRIERON ${list.length} OLLAS`,
-                title: list.length === 3 ? "¡TRIPLE FORTUNA!" : "¡FORTUNA!",
-                subtitle: list.join(" · "), duration: 1500, sound: "win", tint: 0xffd24d,
-            });
-        } else {
-            setMessage(`Las ollas siguen cerradas: bono con ${BONUS.respins} respins. Sus gemas se guardan.`, "feature");
-            await wait(900 * pace, "banner");
-        }
+    // A full pot pours gold coins onto the board until there are enough to
+    // start the bonus.
+    async function pourCoins(kind, poured) {
+        const pot = pots[kind];
+        setMessage(`La ${POT_NAMES[kind]} derrama ${poured.length === 1 ? "una moneda" : `${poured.length} monedas`} para completar ${BONUS.trigger}`, "feature");
+        Sound.play("whoosh");
+        const tipping = pot.tip(kind === "blue" ? -1 : 1, 500 + poured.length * 170 * speed());
+        await Promise.all(poured.map((item, index) => wait(220 + index * 170 * speed(), "bonus").then(async () => {
+            const from = pot.mouth();
+            const to = cellWorld(item.reel, item.row);
+            Sound.play("coin");
+            await flyCoin(from, to, "gold", { duration: 620 * speed(), from: 0.45, to: 1, lift: 110, tag: "bonus" });
+            const { x, y } = cellCenter(item.reel, item.row);
+            reels[item.reel].viewAt(item.row).set(item.cell);
+            flash(x, y, COIN_TINT.gold, CELL * 1.4);
+            ring(to.x, to.y, 0xffe9a0, 14, 60);
+            Sound.play("lock");
+        })));
+        await tipping;
     }
 
     // ------------------------------------------------------------ bonus meters
 
+    // A pill on the edge of a bonus screen: the respins left (green lamps)
+    // and, with the jade pot, the reserve spins (gold lamps); or a short text.
     class Meter extends PIXI.Container {
         constructor() {
             super();
@@ -2158,34 +2306,48 @@
             this.label = makeText("", STYLES.meter);
             this.number = makeText("", STYLES.meterNumber);
             this.lampLayer = new PIXI.Container();
-            this.lamps = [];
-            this.lampCount = BONUS.respins;
-            for (let i = 0; i < Math.max(BONUS.respins, BONUS.extraRespins); i += 1) {
+            this.reserveLabel = makeText("EXTRA", STYLES.meter);
+            this.reserveLayer = new PIXI.Container();
+            this.lamps = this.makeLamps(this.lampLayer, BONUS.respins, 0x3affb0);
+            this.reserveLamps = this.makeLamps(this.reserveLayer, Math.max(1, POTS.reserveSpins), 0xffd24d);
+            this.reserveCount = 0;
+            this.addChild(this.bg, this.label, this.lampLayer, this.number, this.reserveLabel, this.reserveLayer);
+            this.visible = false;
+        }
+
+        makeLamps(layer, count, tint) {
+            const list = [];
+            for (let i = 0; i < count; i += 1) {
                 const glow = new PIXI.Sprite(TEX.glow);
                 glow.anchor.set(0.5);
                 glow.blendMode = PIXI.BLEND_MODES.ADD;
-                glow.tint = 0x3affb0;
+                glow.tint = tint;
                 glow.scale.set(0.7);
                 const lamp = new PIXI.Graphics();
                 const holder = new PIXI.Container();
                 holder.addChild(glow, lamp);
                 holder.x = i * 24;
-                this.lampLayer.addChild(holder);
-                this.lamps.push({ glow, lamp, holder });
+                layer.addChild(holder);
+                list.push({ glow, lamp, holder, tint });
             }
-            this.addChild(this.bg, this.label, this.lampLayer, this.number);
-            this.visible = false;
+            return list;
+        }
+
+        widthOf(part) {
+            if (part === this.lampLayer) return BONUS.respins * 24 - 8;
+            if (part === this.reserveLayer) return this.reserveCount * 24 - 8;
+            return part.width;
         }
 
         arrange(parts, tint) {
-            [this.label, this.lampLayer, this.number].forEach((part) => { part.visible = parts.includes(part); });
-            const widthOf = (part) => (part === this.lampLayer ? this.lampCount * 24 - 8 : part.width);
+            [this.label, this.lampLayer, this.number, this.reserveLabel, this.reserveLayer].forEach((part) => { part.visible = parts.includes(part); });
             const gap = 14;
-            const contentWidth = parts.reduce((sum, part) => sum + widthOf(part), 0) + gap * (parts.length - 1);
+            const contentWidth = parts.reduce((sum, part) => sum + this.widthOf(part), 0) + gap * (parts.length - 1);
             let x = -contentWidth / 2;
             parts.forEach((part) => {
-                const width = widthOf(part);
-                part.x = part === this.lampLayer ? x + 8 : x + width / 2;
+                const width = this.widthOf(part);
+                const lamps = part === this.lampLayer || part === this.reserveLayer;
+                part.x = lamps ? x + 8 : x + width / 2;
                 part.y = part === this.number ? 1 : 0;
                 x += width + gap;
             });
@@ -2212,36 +2374,53 @@
             g.endFill();
         }
 
-        showRespins(left, max) {
-            this.lampCount = max;
-            this.label.text = "RESPINS";
-            this.number.text = String(Math.max(0, left));
-            this.lamps.forEach(({ glow, lamp, holder }, index) => {
-                holder.visible = index < max;
-                const lit = index < left;
+        paint(list, lit, count, diamond) {
+            list.forEach(({ glow, lamp, holder, tint }, index) => {
+                holder.visible = index < count;
+                const on = index < lit;
                 lamp.clear();
-                if (lit) {
-                    lamp.beginFill(0x3affb0, 1);
-                    lamp.drawCircle(0, 0, 8);
+                const shape = (radius) => {
+                    if (diamond) lamp.drawPolygon([0, -radius * 1.2, radius, 0, 0, radius * 1.2, -radius, 0]);
+                    else lamp.drawCircle(0, 0, radius);
+                };
+                if (on) {
+                    lamp.beginFill(tint, 1);
+                    shape(8);
                     lamp.endFill();
                     lamp.beginFill(0xffffff, 0.85);
-                    lamp.drawCircle(-2, -2.5, 3.2);
+                    lamp.drawCircle(-2, -2.5, 3);
                     lamp.endFill();
                 } else {
-                    lamp.lineStyle({ width: 1.5, color: 0x2a7a5a, alpha: 1 });
-                    lamp.beginFill(0x06281e, 1);
-                    lamp.drawCircle(0, 0, 8);
+                    lamp.lineStyle({ width: 1.5, color: diamond ? 0x8a6a2a : 0x2a7a5a, alpha: 1 });
+                    lamp.beginFill(diamond ? 0x2a1c06 : 0x06281e, 1);
+                    shape(8);
                     lamp.endFill();
                 }
-                glow.visible = lit;
+                glow.visible = on;
             });
-            this.arrange([this.label, this.lampLayer, this.number], 0x7affc4);
+        }
+
+        showRespins(left, reserve, reserveMax) {
+            this.label.text = "RESPINS";
+            this.number.text = String(Math.max(0, left));
+            this.paint(this.lamps, left, BONUS.respins, false);
+            const parts = [this.label, this.lampLayer, this.number];
+            this.reserveCount = reserveMax || 0;
+            if (this.reserveCount) {
+                this.paint(this.reserveLamps, reserve, this.reserveCount, true);
+                parts.push(this.reserveLabel, this.reserveLayer);
+            }
+            this.arrange(parts, this.reserveCount ? 0xffd98a : 0x7affc4);
         }
 
         showText(text, tint) {
             this.label.text = text;
             this.arrange([this.label], tint);
         }
+
+        reservePoint(index) { return toWorld(this.reserveLayer, Math.max(0, index) * 24, 0); }
+
+        lampPoint(index) { return toWorld(this.lampLayer, Math.max(0, index) * 24, 0); }
 
         pulse() {
             tween(380, (p) => this.scale.set(1 + 0.22 * Math.sin(p * Math.PI)), easeLinear);
@@ -2264,7 +2443,8 @@
         return bonusTextures;
     }
 
-    // One cell of a bonus screen: empty water, a spinning coin, or a coin held.
+    // One cell of a bonus screen: empty water, a spinning coin, a coin held,
+    // and possibly the red pot's multiplier waiting for a coin.
     class BonusCell {
         constructor(owner, reel, row) {
             this.owner = owner;
@@ -2298,9 +2478,24 @@
             this.spinMask.drawRect(-CELL / 2 + 6, -CELL / 2 + 6, CELL - 12, CELL - 12);
             this.spinMask.endFill();
             this.spinner.mask = this.spinMask;
+            // The red pot's multiplier token.
+            this.marker = new PIXI.Container();
+            this.markerGlow = new PIXI.Sprite(TEX.glow);
+            this.markerGlow.anchor.set(0.5);
+            this.markerGlow.blendMode = PIXI.BLEND_MODES.ADD;
+            this.markerGlow.tint = 0xff4a3a;
+            this.markerGlow.scale.set((CELL * 1.5) / 64);
+            const token = new PIXI.Sprite(TEX.multToken);
+            token.anchor.set(0.5);
+            token.scale.set((SYMBOL_DISPLAY * 0.84) / TEX.multToken.width);
+            this.markerText = makeText("×2", STYLES.markerValue);
+            this.markerText.y = 2;
+            this.marker.addChild(this.markerGlow, token, this.markerText);
+            this.marker.visible = false;
+            this.markerValue = 0;
             this.coin = new SymbolView();
             this.coin.visible = false;
-            this.container.addChild(this.bg, this.mist, this.ripple, this.lockGlow, this.spinner, this.spinMask, this.coin);
+            this.container.addChild(this.bg, this.mist, this.ripple, this.lockGlow, this.spinner, this.spinMask, this.marker, this.coin);
             this.value = null;
             this.spinning = false;
             this.offset = 0;
@@ -2321,13 +2516,14 @@
             g.lineStyle(0);
         }
 
-        showLocked(value) {
+        showLocked(value, boost) {
             this.value = value;
-            this.coin.set({ id: "COIN", value, color: "gold" });
+            this.boost = boost || 1;
+            this.coin.set({ id: "COIN", value, color: "gold", boost: this.boost });
             this.coin.visible = true;
             this.ripple.visible = false;
             this.mist.visible = false;
-            this.lockGlow.tint = value.jackpot ? COIN_TINT.jackpot : COIN_TINT.gold;
+            this.lockGlow.tint = value.jackpot ? COIN_TINT.jackpot : (this.boost > 1 ? 0xff6a3a : COIN_TINT.gold);
             this.lockGlow.alpha = 0.5;
             this.drawBackground(true);
         }
@@ -2342,11 +2538,53 @@
                 this.showLocked(value);
             } else {
                 this.coin.visible = false;
-                this.ripple.visible = true;
+                this.ripple.visible = !this.markerValue;
                 this.mist.visible = true;
                 this.lockGlow.alpha = 0;
                 this.drawBackground(false);
             }
+        }
+
+        setMarker(value, animate) {
+            this.markerValue = value;
+            this.markerText.text = `×${value}`;
+            this.marker.visible = true;
+            this.marker.alpha = 1;
+            this.ripple.visible = false;
+            if (animate) {
+                const point = toWorld(this.container);
+                Sound.play("lock");
+                ring(point.x, point.y, 0xff6a3a, 16, 70 * bonusLayout.scale);
+                burst(point.x, point.y, 0xff4a3a, 12);
+                return tween(420, (p) => this.marker.scale.set(0.2 + 0.8 * easeOutBack(p)), easeLinear);
+            }
+            this.marker.scale.set(1);
+            return Promise.resolve();
+        }
+
+        // The multiplier rolls through its values and settles on `value`.
+        async rollMarker(value) {
+            const values = POTS.multipliers.map((entry) => entry.value);
+            const steps = 7 + values.indexOf(value);
+            this.marker.visible = true;
+            this.ripple.visible = false;
+            for (let i = 0; i <= steps; i += 1) {
+                this.markerText.text = `×${i === steps ? value : values[i % values.length]}`;
+                this.marker.scale.set(i === steps ? 1.25 : 1.06);
+                Sound.play("tick");
+                await wait((45 + 160 * Math.pow(i / steps, 2.2)) * speed(), "bonus");
+            }
+            this.markerValue = value;
+            tween(260, (p) => this.marker.scale.set(1.25 - 0.25 * easeOutBack(p)), easeLinear);
+            const point = toWorld(this.container);
+            Sound.play("collect", 4);
+            ring(point.x, point.y, 0xffd24d, 16, 70 * bonusLayout.scale);
+        }
+
+        clearMarker() {
+            this.markerValue = 0;
+            this.marker.visible = false;
+            if (!this.value) this.ripple.visible = true;
         }
 
         spin() {
@@ -2357,6 +2595,10 @@
         }
 
         update(dt, time) {
+            if (this.marker.visible) {
+                this.markerGlow.alpha = 0.55 + 0.25 * Math.sin(time * 0.006 + this.phase);
+                this.marker.rotation = Math.sin(time * 0.003 + this.phase) * 0.06;
+            }
             if (this.value) {
                 this.lockGlow.alpha = 0.4 + 0.15 * Math.sin(time * 0.003 + this.phase);
             } else {
@@ -2392,6 +2634,35 @@
             ring(point.x, point.y, value.jackpot ? 0xffd24d : 0x7affc4, 18, 70 * bonusLayout.scale);
             burst(point.x, point.y, 0xffffff, quiet ? 4 : 10);
             if (!quiet) shake(3.5, 260);
+        }
+
+        // A coin landed on the multiplier: the token slams into it.
+        async multiply(boost) {
+            const point = toWorld(this.container);
+            const layer = this.owner.fxLayer;
+            await tween(260 * speed(), (p) => {
+                this.marker.scale.set(1 + 0.5 * Math.sin(p * Math.PI));
+                this.marker.alpha = 1 - p * 0.3;
+            }, easeLinear, "bonus");
+            this.marker.visible = false;
+            this.markerValue = 0;
+            Sound.play("multiplier");
+            flashScreen(0.3, 0xff6a3a);
+            shake(8, 420);
+            ring(point.x, point.y, 0xffd24d, 26, 110 * bonusLayout.scale);
+            burst(point.x, point.y, 0xff4a3a, 30);
+            flashIn(layer, this.container.x, this.container.y, 0xff6a3a, CELL * 1.9);
+            this.showLocked(this.value, boost);
+            tween(420, (p) => this.coin.scale.set(1.5 - 0.5 * easeOutBack(p)), easeLinear);
+            const pop = makeText(`×${boost}`, STYLES.markerValue);
+            pop.position.set(this.container.x, this.container.y - 30);
+            layer.addChild(pop);
+            await tween(700 * speed(), (p) => {
+                pop.y = this.container.y - 30 - 60 * p;
+                pop.scale.set(1.2 + 0.5 * p);
+                pop.alpha = 1 - Math.max(0, (p - 0.5) * 2);
+            }, easeOutCubic, "bonus");
+            pop.destroy();
         }
 
         collect() {
@@ -2432,11 +2703,12 @@
     // A whole bonus screen: 5 x 6 cells, three sealed rows on top, its own
     // respins meter on the top edge and its coin count on the bottom edge.
     class BonusBoard {
-        constructor(index, respins) {
+        constructor(index, reserve) {
             const t = ensureBonusTextures();
             this.index = index;
-            this.respins = respins;
-            this.left = respins;
+            this.left = BONUS.respins;
+            this.reserve = reserve;
+            this.reserveMax = reserve;
             this.count = 0;
             this.openRows = BONUS.startRows;
             this.done = false;
@@ -2561,11 +2833,39 @@
         }
 
         showRespins() {
-            this.meter.showRespins(this.left, this.respins);
+            this.meter.showRespins(this.left, this.reserve, this.reserveMax);
         }
 
         showCount() {
             this.countMeter.showText(`${this.count} / ${BONUS_CELLS} MONEDAS`, 0xffd98a);
+        }
+
+        // The respins ran out: a reserve spin of the jade pot is played.
+        async announceExtra() {
+            const from = this.meter.reservePoint(this.reserve - 1);
+            const to = this.meter.lampPoint(0);
+            Sound.play("announce");
+            Sound.speak("Extra spin!");
+            flashScreen(0.22, 0x3affb0);
+            shake(5, 320);
+            const glow = new PIXI.Sprite(TEX.glow);
+            glow.anchor.set(0.5);
+            glow.blendMode = PIXI.BLEND_MODES.ADD;
+            glow.tint = 0x3affb0;
+            glow.scale.set((BOARD_W * 1.1) / 64, (CELL * 1.6) / 64);
+            const text = makeText("EXTRA SPIN", STYLES.announce);
+            const holder = new PIXI.Container();
+            holder.position.set(BOARD_W / 2, BONUS_BOARD_H / 2);
+            holder.addChild(glow, text);
+            this.fxLayer.addChild(holder);
+            const center = toWorld(this.inner, BOARD_W / 2, BONUS_BOARD_H / 2);
+            ring(center.x, center.y, 0x3affb0, 28, 160 * bonusLayout.scale);
+            burst(center.x, center.y, 0xffd24d, 24);
+            comet(from, to, 0xffd24d, 480 * speed(), { size: 0.6, lift: 40, tag: "bonus" });
+            await tween(380, (p) => { holder.scale.set(0.3 + 0.8 * easeOutBack(p)); holder.alpha = Math.min(1, p * 2); }, easeLinear);
+            await wait(750 * speed(), "bonus");
+            await tween(260, (p) => { holder.alpha = 1 - p; holder.scale.set(1.1 + 0.2 * p); }, easeLinear);
+            holder.destroy({ children: true });
         }
 
         async slamSeals() {
@@ -2627,7 +2927,10 @@
             this.done = true;
             const full = this.count >= BONUS_CELLS;
             this.meter.showText(full ? "¡PANTALLA COMPLETA!" : "FIN DE LOS RESPINS", full ? 0xffd24d : 0x7affc4);
-            this.cells.forEach((column) => column.forEach((cell) => { if (!cell.value) cell.container.alpha = 0.45; }));
+            this.cells.forEach((column) => column.forEach((cell) => {
+                cell.clearMarker();
+                if (!cell.value) cell.container.alpha = 0.45;
+            }));
         }
 
         destroy() {
@@ -2636,35 +2939,10 @@
         }
     }
 
-    // World-level total for the whole bonus, and the red pot's multiplier.
+    // World-level total for the whole bonus.
     const sum = totalPlate(460);
     sum.label.text = "PREMIO DEL BONO";
     world.addChildAt(sum.group, world.getChildIndex(bannerRoot));
-    const multBadge = new PIXI.Container();
-    const multGlow = new PIXI.Sprite(TEX.glow);
-    multGlow.anchor.set(0.5);
-    multGlow.blendMode = PIXI.BLEND_MODES.ADD;
-    multGlow.tint = 0xff4a3a;
-    multGlow.scale.set(3.4);
-    const multDisc = new PIXI.Graphics();
-    multDisc.beginFill(0x000000, 0.5);
-    multDisc.drawCircle(0, 4, 52);
-    multDisc.endFill();
-    multDisc.lineStyle({ width: 5, color: 0xffc640, alpha: 1 });
-    multDisc.beginFill(0xa8100c, 1);
-    multDisc.drawCircle(0, 0, 50);
-    multDisc.endFill();
-    multDisc.lineStyle({ width: 1.5, color: 0xffe9a0, alpha: 0.9 });
-    multDisc.drawCircle(0, 0, 42);
-    multDisc.lineStyle(0);
-    multDisc.beginFill(0xffffff, 0.16);
-    multDisc.drawEllipse(-8, -22, 30, 14);
-    multDisc.endFill();
-    const multText = makeText("×2", STYLES.multiplier);
-    multText.y = 2;
-    multBadge.addChild(multGlow, multDisc, multText);
-    multBadge.visible = false;
-    world.addChildAt(multBadge, world.getChildIndex(bannerRoot));
 
     function placeSum() {
         const boards = bonusLayout.boards;
@@ -2677,11 +2955,6 @@
             sum.group.position.set(bonusLayout.center.x, bonusLayout.center.y);
         }
         sum.group.scale.set(Math.max(0.55, Math.min(1.1, local * 1.25)));
-        if (!multBadge.flying) {
-            const corner = toWorld(boards[0].root, FRAME_W - 70, 0);
-            multBadge.position.set(corner.x, corner.y);
-            multBadge.scale.set(Math.max(0.45, local * 0.9));
-        }
     }
 
     function popSum() {
@@ -2689,6 +2962,18 @@
     }
 
     // ------------------------------------------------------------ coin bonus
+
+    function roundMessage(boards) {
+        const describe = (boardView) => {
+            if (boardView.done) return "terminada";
+            const reserve = boardView.reserveMax ? ` · ${boardView.reserve} extra` : "";
+            return `${boardView.left} respins${reserve}`;
+        };
+        if (boards.length > 1) {
+            return boards.map((boardView) => `Pantalla ${boardView.index + 1}: ${describe(boardView)} · ${boardView.count}/${BONUS_CELLS}`).join(" — ");
+        }
+        return `Respins: ${describe(boards[0])} · ${boards[0].count}/${BONUS_CELLS} monedas`;
+    }
 
     async function playRounds(boards, bonus) {
         let roundIndex = 0;
@@ -2698,19 +2983,19 @@
             active.forEach((boardView) => { boardView.left -= 1; boardView.showRespins(); });
             Sound.play("respin");
             active.forEach((boardView) => boardView.spinRound());
-            setMessage(boards.length > 1
-                ? boards.map((boardView) => `Pantalla ${boardView.index + 1}: ${boardView.done ? "terminada" : `${boardView.left} respins`} · ${boardView.count}/${BONUS_CELLS}`).join(" — ")
-                : `Respins: ${boards[0].left} · ${boards[0].count}/${BONUS_CELLS} monedas`, "feature");
+            setMessage(roundMessage(boards), "feature");
             await wait(620 * speed(), "bonus");
             for (const boardView of active) {
                 const entry = entries[boardView.index];
-                const landed = new Map(entry.landed.map((item) => [`${item.reel}-${item.row}`, item.value]));
+                const landed = new Map(entry.landed.map((item) => [`${item.reel}-${item.row}`, item]));
+                const boosted = [];
                 for (let reel = 0; reel < REELS; reel += 1) {
                     let any = false;
                     for (const cell of boardView.spinningIn(reel)) {
-                        const value = landed.get(`${cell.reel}-${cell.row}`);
-                        if (value) {
-                            cell.land(value);
+                        const item = landed.get(`${cell.reel}-${cell.row}`);
+                        if (item) {
+                            cell.land(item.value);
+                            if (item.boost > 1) boosted.push({ cell, boost: item.boost });
                             boardView.count += 1;
                             boardView.showCount();
                             any = true;
@@ -2726,20 +3011,44 @@
                         await wait(55 * speed(), "bonus");
                     }
                 }
+                // Coins that landed on a multiplier are multiplied.
+                for (const { cell, boost } of boosted) {
+                    setMessage(`¡Multiplicador ×${boost}! La moneda vale ahora ${coinLabel(cell.value, boost)}`, "feature");
+                    await cell.multiply(boost);
+                }
                 boardView.count = entry.count;
                 boardView.showCount();
                 for (const row of entry.unlocked) {
-                    setMessage(`¡${boardView.count} monedas! Se abre la fila ${BONUS.rows - row} y los respins vuelven a ${boardView.respins}`, "feature");
+                    setMessage(`¡${boardView.count} monedas! Se abre la fila ${BONUS.rows - row} y los respins vuelven a ${BONUS.respins}`, "feature");
                     await boardView.unlockRow(row);
                 }
                 boardView.openRows = entry.openRows;
+                // Every multiplier that was hit jumps to another empty cell.
+                for (const move of entry.moves) {
+                    if (!move.to) continue;
+                    const from = toWorld(boardView.cells[move.from.reel][move.from.row].container);
+                    const target = boardView.cells[move.to.reel][move.to.row];
+                    Sound.play("whoosh");
+                    await comet(from, toWorld(target.container), 0xff4a3a, 520 * speed(), { size: 0.8, lift: 70, tag: "bonus" });
+                    await target.setMarker(move.value, true);
+                    await target.rollMarker(move.value);
+                }
                 if (entry.landed.length || entry.unlocked.length) {
                     boardView.left = entry.respinsLeft;
                     boardView.showRespins();
                     boardView.meter.pulse();
                     Sound.play("reset");
-                } else {
+                } else if (!entry.extra) {
                     boardView.left = entry.respinsLeft;
+                }
+                if (entry.extra) {
+                    boardView.showRespins();
+                    setMessage(`¡EXTRA SPIN! Se usa un spin de reserva de la Olla de Jade (quedan ${entry.reserveLeft})`, "feature");
+                    await boardView.announceExtra();
+                    boardView.reserve = entry.reserveLeft;
+                    boardView.left = entry.respinsLeft;
+                    boardView.showRespins();
+                    boardView.meter.pulse();
                 }
                 if (entry.done) boardView.finish();
                 else boardView.showRespins();
@@ -2749,8 +3058,8 @@
         }
     }
 
-    // Every coin of a screen flies into `target`; returns the screen total.
-    async function collectBoard(boardView, screen, target, plate, startAt) {
+    // Every coin of a screen flies into the plate; returns the screen total.
+    async function collectBoard(boardView, screen, plate, startAt) {
         let total = startAt || 0;
         let step = 0;
         const arrivals = [];
@@ -2759,9 +3068,9 @@
             const cell = boardView.cells[coin.reel][coin.row];
             cell.collect();
             const from = toWorld(cell.container);
-            const tint = coin.value.jackpot ? COIN_TINT.jackpot : COIN_TINT.gold;
+            const tint = coin.value.jackpot ? COIN_TINT.jackpot : (coin.boost > 1 ? 0xff6a3a : COIN_TINT.gold);
             const index = step;
-            const arrival = comet(from, destination(), tint, 420 * speed(), { size: 0.75 }).then(() => {
+            const arrival = comet(from, destination(), tint, 420 * speed(), { size: coin.boost > 1 ? 1 : 0.75 }).then(() => {
                 total += coin.credits;
                 plate.amount.text = fmt(total);
                 Sound.play("collect", index);
@@ -2772,8 +3081,8 @@
                 await arrival;
                 flashPlaque(coin.value.jackpot);
                 await banner({
-                    kicker: "JACKPOT", title: coin.value.jackpot, amount: coin.credits, duration: 900, sound: "jackpot",
-                    tint: JACKPOT_TINT[coin.value.jackpot], fountain: coin.value.jackpot === "MAJOR",
+                    kicker: coin.boost > 1 ? `JACKPOT ×${coin.boost}` : "JACKPOT", title: coin.value.jackpot, amount: coin.credits, duration: 900,
+                    sound: "jackpot", tint: JACKPOT_TINT[coin.value.jackpot], fountain: coin.value.jackpot === "MAJOR" || coin.boost > 1,
                 });
             } else {
                 arrivals.push(arrival);
@@ -2793,48 +3102,19 @@
         return total;
     }
 
-    // The red pot's multiplier flies onto the total and multiplies it.
-    async function slamMultiplier(multiplier, subtotal, total) {
-        multBadge.flying = true;
-        const from = { x: multBadge.x, y: multBadge.y };
-        const to = { x: sum.group.x + 150 * sum.group.scale.x, y: sum.group.y - 62 * sum.group.scale.y };
-        const base = multBadge.scale.x;
-        setMessage(`¡Multiplicador ×${multiplier} de la Olla Roja!`, "feature");
-        Sound.play("whoosh");
-        await tween(520 * speed(), (p) => {
-            multBadge.x = from.x + (to.x - from.x) * p;
-            multBadge.y = from.y + (to.y - from.y) * p - Math.sin(p * Math.PI) * 120;
-            multBadge.scale.set(base + (1.9 - base) * p);
-            multBadge.rotation = p * Math.PI * 2;
-        }, easeInOutQuad, "banner");
-        multBadge.rotation = 0;
-        Sound.play("multiplier");
-        flashScreen(0.6, 0xff6a3a);
-        shake(13, 700);
-        ring(to.x, to.y, 0xffd24d, 34, 180);
-        burst(to.x, to.y, 0xff4a3a, 40);
-        coinBurst(sum.group.x, sum.group.y, 24);
-        tween(360, (p) => multBadge.scale.set(1.9 - 0.7 * easeOutBack(p)), easeLinear);
-        let lastTick = 0;
-        await tween(Math.min(2200, 900 + (total / bet()) * 6) * speed(), (p) => {
-            sum.amount.text = fmt(subtotal + (total - subtotal) * p);
-            if (elapsedTime - lastTick > 70 && p < 1) { lastTick = elapsedTime; Sound.play("tick"); }
-        }, easeOutCubic, "banner");
-        sum.amount.text = fmt(total);
-        popSum();
-        await wait(700 * speed(), "banner");
-        multBadge.flying = false;
-    }
-
     let activeBoards = [];
+
+    // Back to the cabinet of the current mode (base game or free games).
+    function restoreCabinetLook(duration) {
+        Sound.setMusicMode(game.mode === "free" ? "bonus" : "base");
+        setLook(game.mode === "free" ? FREE_LOOK : 0, duration);
+    }
 
     function teardownBonus() {
         activeBoards.forEach((boardView) => boardView.destroy());
         activeBoards = [];
         bonusLayout.boards = [];
         sum.group.visible = false;
-        multBadge.visible = false;
-        multBadge.flying = false;
         cabinet.bonus = 0;
         placeCabinet();
         potRow.alpha = 1;
@@ -2845,13 +3125,24 @@
         Object.values(pots).forEach((pot) => pot.hideFeature());
     }
 
-    async function presentBonus(grid, opened, bonus) {
+    function bonusFeatures(bonus) {
+        const list = [];
+        if (bonus.reserve) list.push(`${bonus.reserve} extra spins`);
+        if (bonus.multiplier) list.push("multiplicadores");
+        if (bonus.double) list.push("doble pantalla");
+        return list;
+    }
+
+    async function presentBonus(potState, start, bonus) {
         setState("BONUS");
         game.inBonus = true;
         clearWinDisplay();
         Sound.setMusicMode("bonus");
+        if (potState.full.length) await potCeremony(potState.full);
+        if (start.poured.length) await pourCoins(potState.full[0], start.poured);
+        currentGrid = start.grid;
         const triggering = [];
-        grid.forEach((column, reel) => column.forEach((cell, row) => { if (cell.id === "COIN") triggering.push([reel, row]); }));
+        start.grid.forEach((column, reel) => column.forEach((cell, row) => { if (cell.id === "COIN") triggering.push([reel, row]); }));
         highlightCells(triggering, 0xffb040);
         triggering.forEach(([reel, row]) => {
             const { x, y } = cellCenter(reel, row);
@@ -2862,18 +3153,19 @@
         shake(6, 500);
         setMessage(`¡${triggering.length} monedas de la fortuna! Comienza el bono`, "feature");
         await wait(700 * speed(), "banner");
+        const features = bonusFeatures(bonus);
         await banner({
             kicker: "FUNCIÓN DE BONO",
             title: "MONEDAS DE LA FORTUNA",
-            subtitle: `${BONUS.respins} respins · cada moneda nueva los reinicia · con ${BONUS.unlock.join(", ")} monedas se abren las filas 4, 5 y 6`,
+            subtitle: features.length
+                ? `${BONUS.respins} respins · con ${features.join(", ")}`
+                : `${BONUS.respins} respins · cada moneda nueva los reinicia · con ${BONUS.unlock.join(", ")} monedas se abren las filas 4, 5 y 6`,
             duration: 1800, sound: "trigger", tint: 0xffb040,
         });
         clearWinDisplay();
-        await potCeremony(opened);
 
         // The cabinet makes room for the extended screen.
-        const respins = bonus.respins;
-        activeBoards = bonus.screens.map((screen, index) => new BonusBoard(index, respins));
+        activeBoards = bonus.screens.map((screen, index) => new BonusBoard(index, bonus.reserve));
         bonusLayout.boards = activeBoards;
         activeBoards.forEach((boardView, index) => { boardView.root.visible = index === 0; });
         layoutBonus();
@@ -2916,16 +3208,19 @@
             second.showRespins();
         }
 
-        if (bonus.multiplier > 1) {
-            multText.text = `×${bonus.multiplier}`;
-            multBadge.visible = true;
-            multBadge.alpha = 0;
-            placeSum();
-            const target = multBadge.scale.x;
-            Sound.play("lock");
-            await tween(380, (p) => { multBadge.alpha = p; multBadge.scale.set(target * (1.8 - 0.8 * easeOutBack(p))); }, easeLinear);
-            burst(multBadge.x, multBadge.y, 0xff4a3a, 20);
+        if (bonus.multiplier) {
+            setMessage("¡Olla Roja: multiplicadores en el tablero! La moneda que caiga ahí se multiplica", "feature");
+            for (const boardView of activeBoards) {
+                for (const marker of bonus.screens[boardView.index].markers) {
+                    const cell = boardView.cells[marker.reel][marker.row];
+                    const from = toWorld(boardView.meter);
+                    await comet(from, toWorld(cell.container), 0xff4a3a, 480 * speed(), { size: 0.8, lift: 50, tag: "bonus" });
+                    await cell.setMarker(marker.value, true);
+                    await cell.rollMarker(marker.value);
+                }
+            }
         }
+        if (bonus.reserve) setMessage(`Olla de Jade: ${bonus.reserve} extra spins de reserva para cuando se acaben los respins`, "feature");
         await wait(450 * speed(), "bonus");
 
         await playRounds(activeBoards, bonus);
@@ -2933,15 +3228,14 @@
         // Collect every coin, screen by screen.
         await wait(400 * speed(), "banner");
         setMessage("Recolectando monedas…", "feature");
-        const single = activeBoards.length === 1;
         sum.amount.text = fmt(0);
         let running = 0;
-        if (single) {
+        if (activeBoards.length === 1) {
             placeSum();
             sum.group.visible = true;
             sum.group.alpha = 0;
             await tween(260, (p) => { sum.group.alpha = p; }, easeLinear);
-            running = await collectBoard(activeBoards[0], bonus.screens[0], null, sum, 0);
+            running = await collectBoard(activeBoards[0], bonus.screens[0], sum, 0);
         } else {
             for (const boardView of activeBoards) {
                 const screen = bonus.screens[boardView.index];
@@ -2950,7 +3244,7 @@
                 boardView.total.group.visible = true;
                 boardView.total.group.alpha = 0;
                 await tween(240, (p) => { boardView.total.group.alpha = p; }, easeLinear);
-                await collectBoard(boardView, screen, null, boardView.total, 0);
+                await collectBoard(boardView, screen, boardView.total, 0);
                 await wait(250 * speed(), "banner");
             }
             placeSum();
@@ -2970,19 +3264,20 @@
                 popSum();
             }
         }
-        sum.amount.text = fmt(bonus.subtotal);
-        if (bonus.multiplier > 1) await slamMultiplier(bonus.multiplier, bonus.subtotal, bonus.total);
+        sum.amount.text = fmt(bonus.total);
         await wait(500 * speed(), "banner");
 
         const before = game.roundWin;
         credit(bonus.total);
+        if (game.free) game.free.won += bonus.total;
         const coinCount = bonus.screens.reduce((count, screen) => count + screen.coins.length, 0);
+        const boostedCount = bonus.screens.reduce((count, screen) => count + screen.coins.filter((coin) => coin.boost > 1).length, 0);
         if (bonus.total >= DEMO.bigWinMultiple * bet()) {
             await bigWin(bonus.total);
         } else {
             await banner({
                 kicker: "MONEDAS DE LA FORTUNA", title: "¡PREMIO!",
-                subtitle: `${coinCount} monedas recolectadas${bonus.multiplier > 1 ? ` · ×${bonus.multiplier}` : ""}${bonus.double ? " · 2 pantallas" : ""}`,
+                subtitle: `${coinCount} monedas recolectadas${boostedCount ? ` · ${boostedCount} multiplicada${boostedCount > 1 ? "s" : ""}` : ""}${bonus.double ? " · 2 pantallas" : ""}`,
                 amount: bonus.total, duration: 1800, sound: "bigwin", tint: 0xffb040,
             });
         }
@@ -2990,19 +3285,16 @@
         setMessage(`Bono de monedas: ganaste ${fmt(bonus.total)}`, "win");
 
         // Back to the pond.
-        Sound.setMusicMode("base");
-        setLook(0, 900);
+        restoreCabinetLook(900);
         Object.values(pots).forEach((pot) => pot.hideFeature());
         await tween(420, (p) => {
             bonusRoot.alpha = 1 - p;
             sum.group.alpha = 1 - p;
-            multBadge.alpha = 1 - p;
         }, easeLinear);
         activeBoards.forEach((boardView) => boardView.destroy());
         activeBoards = [];
         bonusLayout.boards = [];
         sum.group.visible = false;
-        multBadge.visible = false;
         bonusRoot.alpha = 1;
         clearWinDisplay();
         await tween(520, (p) => {
@@ -3016,37 +3308,130 @@
         bonusLayout.hidePlaques = false;
         placeCabinet();
         game.inBonus = false;
+        if (game.free) updateFreePlate();
+    }
+
+    // ------------------------------------------------------------ free games
+
+    // Three or more Moon Gates: they glow, chime and pay.
+    async function presentScatters(result) {
+        const cells = result.scatter.cells;
+        highlightCells(cells, FREE_TINT);
+        cells.forEach(([reel, row]) => {
+            const { x, y } = cellCenter(reel, row);
+            const point = innerToWorld(x, y);
+            flash(x, y, FREE_TINT, CELL * 1.6);
+            ring(point.x, point.y, 0xd8d0ff, 18, 80);
+            reels[reel].viewAt(row).shine.sweep(700);
+        });
+        Sound.play("scatter");
+        Sound.play("gong", 0.6);
+        shake(5, 420);
+        setMessage(`¡${result.scatter.count} Puertas de la Luna! ${result.scatter.award} giros gratis`, "feature");
+        await wait(1100 * speed(), "banner");
+    }
+
+    async function playFreeGames(award) {
+        setState("BONUS");
+        game.mode = "free";
+        game.free = { total: award, played: 0, won: 0 };
+        Sound.play("announce");
+        Sound.speak("Free games!");
+        await banner({
+            kicker: "PUERTA DE LA LUNA", title: `${award} GIROS GRATIS`,
+            subtitle: `Caen más monedas y más monedas de color: las ollas se llenan más rápido · las líneas pagan ×${FREE_GAMES.lineMultiplier}`,
+            duration: 2000, sound: "trigger", tint: FREE_TINT, fountain: true,
+        });
+        clearWinDisplay();
+        Sound.setMusicMode("bonus");
+        setLook(FREE_LOOK, 900);
+        updateFreePlate();
+        await tween(500, (p) => { cabinet.free = p; placeCabinet(); }, easeInOutSine);
+        boardAura.tint = FREE_TINT;
+        while (game.free.played < game.free.total) {
+            game.free.played += 1;
+            updateFreePlate();
+            setMessage(`Giro gratis ${game.free.played} de ${game.free.total}`, "feature");
+            await wait(260 * speed());
+            const before = game.roundWin;
+            const result = await spinOnce(null, "free");
+            // Bonus prizes are added to the counter as they are credited.
+            game.free.won += Math.max(0, game.roundWin - before - (result.bonusTotal || 0));
+            updateFreePlate();
+            if (result.scatter.award) {
+                game.free.total += result.scatter.award;
+                updateFreePlate();
+                Sound.play("announce");
+                Sound.speak("More free games!");
+                await banner({
+                    kicker: "PUERTA DE LA LUNA", title: `+${result.scatter.award} GIROS GRATIS`,
+                    subtitle: `Ahora son ${game.free.total} giros gratis`, duration: 1500, sound: "trigger", tint: FREE_TINT,
+                });
+            }
+            await wait(380 * speed(), "banner");
+        }
+        const won = game.free.won;
+        setState("BONUS");
+        clearWinDisplay();
+        if (won >= DEMO.bigWinMultiple * bet()) {
+            await bigWin(won);
+        }
+        await banner({
+            kicker: `${game.free.total} GIROS GRATIS`, title: won > 0 ? "¡PREMIO TOTAL!" : "FIN DE LOS GIROS",
+            amount: won > 0 ? won : null, subtitle: won > 0 ? null : "Esta vez la luna no trajo premio",
+            duration: 1700, sound: won > 0 ? "bigwin" : null, tint: FREE_TINT,
+        });
+        setMessage(won > 0 ? `Giros gratis: ganaste ${fmt(won)}` : "Fin de los giros gratis. Esta vez sin premio.", won > 0 ? "win" : "");
+        game.mode = "base";
+        restoreCabinetLook(900);
+        boardAura.tint = 0x2affb0;
+        await tween(500, (p) => { cabinet.free = 1 - p; placeCabinet(); }, easeInOutSine);
+        game.free = null;
+        ribbonShow(game.roundWin, game.roundWin, 0);
     }
 
     // ------------------------------------------------------------ game flow
 
-    const FORCED_POTS = { bonus: null, jade: ["jade"], red: ["red"], blue: ["blue"], all: POTS.order.slice() };
-
-    async function spinOnce(force) {
+    async function spinOnce(force, mode) {
+        const play = mode || "base";
         clearWinDisplay();
         ribbonHide();
         setState("SPINNING");
-        // `force` (demo) lands 6 or 7 coins; FORCED_POTS[force] opens those pots.
-        const grid = Engine.spinGrid(rng, force ? "bonus" : undefined);
-        const result = Engine.evaluate(grid, bet());
+        // `force` (demo): "bonus", "free", a pot colour or "all".
+        const grid = Engine.spinGrid(rng, force || undefined, play);
+        const result = Engine.evaluate(grid, bet(), play);
+        const potState = Engine.resolvePots(game.pots, result.coins.drops);
         Sound.play("spin");
         await runReels(grid);
         currentGrid = grid;
         setState("PAYOUT");
-        await dropGems(grid, Engine.fillPots(game.pots, result.coins.drops));
+        await dropCoins(grid, potState);
+        game.pots = potState.levels;
         if (result.total > 0) {
             credit(result.total);
             await presentWins(result);
         }
-        if (result.coins.triggered) {
-            const opened = Engine.openPots(game.pots, rng, force ? FORCED_POTS[force] : null);
-            game.pots = opened.levels;
-            const bonus = Engine.playBonus(grid, bet(), rng, opened.features);
-            await presentBonus(grid, opened, bonus);
+        if (result.scatter.award) await presentScatters(result);
+        result.bonusTotal = 0;
+        if (result.coins.triggered || potState.full.length) {
+            const start = Engine.pourCoins(grid, rng);
+            const bonus = Engine.playBonus(start.grid, bet(), rng, potState.features);
+            result.bonusTotal = bonus.total;
+            await presentBonus(potState, start, bonus);
             setState("PAYOUT");
         }
         return result;
     }
+
+    const POT_FORCES = { jade: ["jade"], red: ["red"], blue: ["blue"], all: POTS.order.slice() };
+    const FORCE_MESSAGES = {
+        bonus: "Giro de prueba: se fuerzan 6 o 7 monedas",
+        free: "Giro de prueba: se fuerzan 3 Puertas de la Luna",
+        jade: "Giro de prueba: cae una moneda de jade y llena la OLLA DE JADE",
+        red: "Giro de prueba: cae una moneda roja y llena la OLLA ROJA",
+        blue: "Giro de prueba: cae una moneda azul y llena la OLLA AZUL",
+        all: "Giro de prueba: cae una moneda de cada color y llena las tres ollas",
+    };
 
     async function playRound(force) {
         if (game.busy || game.state !== "IDLE") return;
@@ -3061,26 +3446,38 @@
         game.balance -= bet();
         game.roundWin = 0;
         updateHUD();
-        if (force === "bonus") setMessage("Giro de prueba: se fuerzan 6 o 7 monedas; las ollas deciden por su nivel", "feature");
-        else if (force === "all") setMessage("Giro de prueba: 6 o 7 monedas y se abren las tres ollas", "feature");
-        else if (force) setMessage(`Giro de prueba: 6 o 7 monedas y se abre la ${POT_NAMES[force]}`, "feature");
+        if (force) setMessage(FORCE_MESSAGES[force], "feature");
         else setMessage(game.autoLeft ? `Giro automático · quedan ${game.autoLeft}` : "Buena suerte…", "");
+        // A pot test leaves the pot one coin short of full.
+        (POT_FORCES[force] || []).forEach((kind) => {
+            game.pots[kind] = Math.max(game.pots[kind], POTS.capacity - 1);
+            pots[kind].setLevel(game.pots[kind], 500);
+        });
         let result = null;
         try {
             result = await spinOnce(force);
+            if (result.scatter.award) await playFreeGames(result.scatter.award);
         } catch (error) {
             console.error(error);
             teardownBonus();
+            if (game.free) {
+                game.mode = "base";
+                game.free = null;
+                cabinet.free = 0;
+                placeCabinet();
+                restoreCabinetLook(0);
+            }
             setMessage("Ocurrió un error en la animación. Tu saldo se conservó.", "warn");
         }
         game.busy = false;
         dom.win.textContent = fmt(game.roundWin);
-        if (game.roundWin <= 0 && (!result || !result.coins.drops || !Object.values(result.coins.drops).some(Boolean))) {
+        const quiet = !result || (!result.scatter.award && !Object.values(result.coins.drops).some(Boolean));
+        if (game.roundWin <= 0 && quiet) {
             setMessage(game.autoLeft ? `Giro automático · quedan ${game.autoLeft}` : IDLE_MESSAGE, "");
         }
         setState("IDLE");
         updateHUD();
-        if (result && result.lineWins.length > 1 && !result.coins.triggered && !game.autoLeft && !game.turbo) {
+        if (result && result.lineWins.length > 1 && !result.coins.triggered && !result.bonusTotal && !result.scatter.award && !game.autoLeft && !game.turbo) {
             highlightCells(uniqueCells(result.lineWins.flatMap((win) => win.cells)));
             drawLines(result.lineWins);
             startLineCycle(result.lineWins);
@@ -3387,6 +3784,8 @@
         const jackpots = JACKPOT_ORDER.slice().reverse().map((level) => `<tr><th><span class="jp jp-${level.toLowerCase()}">${level}</span></th><td>${JACKPOTS[level]}× apuesta</td><td>${fmt(JACKPOTS[level] * total)}</td></tr>`).join("");
         const coinValues = COIN.values.filter((value) => value.mult).map((value) => fmt(value.mult * total)).join(" · ");
         const multipliers = POTS.multipliers.map((entry) => `×${entry.value}`).join(", ");
+        const scatterPays = [5, 4, 3].map((count) => `<span><b>${count}×</b> ${fmt(FREE_GAMES.pays[count] * total)}</span>`).join("");
+        const freeAwards = [3, 4, 5].map((count) => `${count} → ${FREE_GAMES.awards[count]}`).join(", ") + " giros gratis";
         const unlock = BONUS.unlock.map((count, index) => `<b>${count}</b> monedas abren la fila ${BONUS.startRows + index + 1}`).join(", ");
         dom.paytableBody.innerHTML = `
           <p class="pay-note"><strong>Juego de entretenimiento.</strong> El dinero que se muestra es ficticio:
@@ -3398,20 +3797,29 @@
 
           <h3>Símbolos especiales</h3>
           <div class="pay-grid special">
-            ${card("WILD", SYMBOLS.WILD.name, `${payRow("WILD")}<br>Sustituye a todos los símbolos excepto la Moneda de la Fortuna. Aparece en los rodillos 2, 3 y 4.`)}
+            ${card("WILD", SYMBOLS.WILD.name, `${payRow("WILD")}<br>Sustituye a todos los símbolos excepto la Moneda de la Fortuna y la Puerta de la Luna. Aparece en los rodillos 2, 3 y 4.`)}
+            ${card("SCATTER", SYMBOLS.SCATTER.name, `${scatterPays}<br>Paga en cualquier posición y da <b>giros gratis</b>: ${freeAwards}.`)}
             ${card("COIN", SYMBOLS.COIN.name, `${BONUS.trigger} o más monedas en cualquier posición inician el <b>bono de monedas</b>. Cada moneda muestra un premio (${coinValues}) o un jackpot.`)}
           </div>
+
+          <h3>Giros gratis</h3>
+          <ul class="pay-list">
+            <li>3, 4 o 5 Puertas de la Luna dan ${freeAwards}. Se juegan con la apuesta que los ganó y no cuestan nada.</li>
+            <li>En los giros gratis caen más monedas y muchas más son de color, así que las ollas se llenan más rápido. Las ganancias de línea pagan <b>×${FREE_GAMES.lineMultiplier}</b>.</li>
+            <li>3 o más Puertas de la Luna durante los giros gratis suman otra vez los mismos giros.</li>
+            <li>El bono de monedas también puede salir en los giros gratis; al terminar, los giros gratis continúan.</li>
+          </ul>
 
           <h3>Las tres ollas</h3>
           <div class="pay-feature">
             ${thumb("POTS")}
             <ul class="pay-list">
-              <li>En el juego base, algunas monedas traen una gema de jade, de rubí o de zafiro. La gema vuela a la olla de su color y la llena un poco. Cada olla guarda hasta ${POTS.capacity} gemas.</li>
-              <li>Cuando empieza el bono, cada olla puede abrirse. Entre más llena está, más probable es que se abra; una olla llena siempre se abre. Una olla abierta se vacía; una cerrada conserva sus gemas.</li>
-              <li><b>Olla de Jade · respins extra:</b> el bono empieza con ${BONUS.extraRespins} respins en lugar de ${BONUS.respins}, y cada moneda nueva los devuelve a ${BONUS.extraRespins}.</li>
-              <li><b>Olla Roja · multiplicador:</b> todo el premio del bono se multiplica por ${multipliers}.</li>
+              <li>En el juego base algunas monedas son de jade, rojas o azules. Cada moneda de color vuela a la olla de su color y la llena un poco. Cada olla se llena con ${POTS.capacity} monedas.</li>
+              <li><b>Cuando una olla se llena, empieza el bono de monedas</b> con su función, y la olla se vacía. Si en el tablero hay menos de ${BONUS.trigger} monedas, la olla derrama monedas de oro hasta completar ${BONUS.trigger}.</li>
+              <li><b>Olla de Jade · extra spins:</b> el bono trae ${POTS.reserveSpins} spins de reserva. Cuando se acaban los ${BONUS.respins} respins, se juega uno de reserva: <b>EXTRA SPIN</b>. Si en él cae una moneda, los respins vuelven a ${BONUS.respins}.</li>
+              <li><b>Olla Roja · multiplicadores:</b> ${POTS.markers} casillas del tablero tienen un multiplicador (${multipliers}). La moneda que cae en esa casilla vale su premio por el multiplicador; después el multiplicador salta a otra casilla vacía con un valor nuevo. Las casillas con multiplicador reciben moneda más seguido.</li>
               <li><b>Olla Azul · doble pantalla:</b> aparece una segunda pantalla con las mismas monedas iniciales, que juega sus propios respins.</li>
-              <li>Pueden abrirse las tres a la vez.</li>
+              <li>Si dos o tres ollas se llenan en el mismo giro, sus funciones se juntan en el mismo bono.</li>
             </ul>
           </div>
 
@@ -3420,7 +3828,7 @@
             <li>El tablero se convierte en las 3 filas de abajo de una pantalla de 5 × ${BONUS.rows}. Las monedas que iniciaron el bono quedan fijas; las 3 filas de arriba están selladas.</li>
             <li>Tienes ${BONUS.respins} respins. Cada moneda nueva queda fija y reinicia los respins.</li>
             <li>Al juntar monedas se rompen los sellos: ${unlock}. Cada fila nueva también reinicia los respins.</li>
-            <li>El bono termina cuando se agotan los respins o se llenan las ${BONUS_CELLS} casillas. Al final se suman todas las monedas. Llenar las ${BONUS_CELLS} casillas de una pantalla añade el jackpot <b>GRAND</b>.</li>
+            <li>El bono termina cuando se agotan los respins (y los extra spins) o se llenan las ${BONUS_CELLS} casillas. Al final se suman todas las monedas. Llenar las ${BONUS_CELLS} casillas de una pantalla añade el jackpot <b>GRAND</b>.</li>
           </ul>
           <table class="pay-table"><thead><tr><th>Jackpot</th><th>Valor</th><th>Premio</th></tr></thead><tbody>${jackpots}</tbody></table>
 
@@ -3433,11 +3841,11 @@
             <li><b>GIRAR</b> o la <b>barra espaciadora</b>: gira; durante el giro, detiene los rodillos al instante.</li>
             <li><b>TURBO</b>: animaciones más rápidas. <b>AUTO</b>: 10 a 100 giros automáticos; púlsalo de nuevo para detener.</li>
             <li>Toca el tablero o pulsa espacio para saltar las celebraciones.</li>
-            <li><b>Probar funciones</b> fuerza el bono de monedas en el siguiente giro, con la olla que elijas, solo para probarlo.</li>
+            <li><b>Probar funciones</b> fuerza en el siguiente giro los giros gratis, el bono de monedas o una olla llena, solo para probarlos.</li>
             <li>Música y efectos se silencian por separado. La elección se recuerda.</li>
           </ul>
-          <p class="pay-small">Matemática del simulador: RTP simulado de aproximadamente 96.7 % (3 millones de giros con
-          <code>node tools/simulate.js</code>), con las ollas llenándose de giro en giro. Los giros de prueba forzados no forman parte de esa medición.</p>`;
+          <p class="pay-small">Matemática del simulador: RTP simulado de aproximadamente 96.6 % (3 millones de giros con
+          <code>node tools/simulate.js</code>), con las ollas llenándose de giro en giro y los giros gratis incluidos. Los giros de prueba forzados no forman parte de esa medición.</p>`;
         dom.paytableBody.querySelectorAll("canvas[data-thumb]").forEach((target) => paintCanvas(target, thumbnails[target.dataset.thumb]));
     }
 
@@ -3475,4 +3883,6 @@
 
     // Exposed for manual testing from the browser console.
     window.KoiDeJade = { game, reels, pots, playRound, startAuto, quickStop, closeSplash };
+    // Voices load asynchronously in some browsers; ask early.
+    if (window.speechSynthesis) window.speechSynthesis.getVoices();
 }());

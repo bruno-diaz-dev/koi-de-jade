@@ -342,6 +342,7 @@
         LOTUS:   { enamel: ["#ffb4e6", "#a01e78", "#26031d"], accent: "rgba(255,210,240,0.12)" },
         LANTERN: { enamel: ["#ffc48a", "#b03a10", "#2e0802"], accent: "rgba(255,220,170,0.12)" },
         WILD:    { enamel: ["#b8ffe0", "#0e8a6a", "#03231c"], accent: "rgba(220,255,240,0.16)" },
+        SCATTER: { enamel: ["#8a7aff", "#2a1a8a", "#070320"], accent: "rgba(200,190,255,0.14)" },
     };
 
     const ENAMEL = () => chamferPath(9.5, 9.5, 81, 81, 11);
@@ -1283,6 +1284,84 @@
         p.sparkle(82, 26, 3.2);
     }
 
+    // SCATTER: the Moon Gate. A round jade doorway under a lacquered roof,
+    // with the full moon rising over the pond inside it.
+    function drawScatter(p) {
+        const { ctx } = p;
+        const enamel = ENAMEL();
+        ctx.save();
+        ctx.clip(enamel);
+        ctx.fillStyle = p.linear(0, 10, 0, 90, ["#0a0630", "#22146a", "#3a2a9a", "#120a3a"]);
+        ctx.fillRect(0, 0, 100, 100);
+        const random = seeded(77);
+        for (let k = 0; k < 26; k += 1) {
+            p.fill(circlePath(12 + random() * 76, 12 + random() * 50, 0.3 + random() * 0.6), `rgba(255,255,255,${0.4 + random() * 0.5})`);
+        }
+        ctx.restore();
+        p.glow(50, 42, 40, "rgba(170,150,255,0.55)");
+        // The moon and its reflection, seen through the gate.
+        ctx.save();
+        ctx.clip(circlePath(50, 42, 24));
+        ctx.fillStyle = p.linear(0, 18, 0, 66, ["#1a1060", "#4a3aa8", "#7a6ad8"]);
+        ctx.fillRect(20, 16, 60, 52);
+        p.glow(50, 38, 22, "rgba(255,240,190,0.75)");
+        p.fill(circlePath(50, 38, 12.5), p.radial(46, 34, 14, ["#fffdf0", "#ffeeb0", "#e8c060"]));
+        [[45, 35, 2.2], [54, 41, 1.6], [48, 43, 1.1], [55, 33, 1.2]].forEach(([x, y, r]) => p.fill(circlePath(x, y, r), "rgba(200,150,60,0.28)"));
+        ctx.fillStyle = p.linear(0, 52, 0, 66, ["#0c2a5a", "#041030"]);
+        ctx.fillRect(20, 53, 60, 16);
+        ctx.globalCompositeOperation = "lighter";
+        for (let k = 0; k < 6; k += 1) {
+            const w = 10 - k * 1.3;
+            p.fill(ellipsePath(50, 55.5 + k * 1.9, w, 0.55), `rgba(255,230,160,${0.55 - k * 0.07})`);
+        }
+        ctx.globalCompositeOperation = "source-over";
+        // An arched bridge crossing the pond.
+        const bridge = new Path2D();
+        bridge.moveTo(22, 56);
+        bridge.quadraticCurveTo(50, 40, 78, 56);
+        bridge.lineTo(78, 58.5);
+        bridge.quadraticCurveTo(50, 43.5, 22, 58.5);
+        bridge.closePath();
+        p.fill(bridge, "#0a0418");
+        for (let k = 0; k < 7; k += 1) {
+            const x = 30 + k * 6.7;
+            const t = (x - 22) / 56;
+            const y = 56 - 32 * t * (1 - t) - 3.2;
+            p.stroke(linePath([[x, y], [x, y + 3.4]]), "#0a0418", 0.9);
+        }
+        ctx.restore();
+        // The jade ring of the gate.
+        const ring = new Path2D();
+        ring.arc(50, 42, 30.5, 0, TAU);
+        ring.arc(50, 42, 24, 0, TAU, true);
+        p.relief(ring, p.linear(0, 11, 0, 73, ["#e8fff2", "#5ae6a8", "#0a7a4c", "#9affd2", "#04402a"]), { depth: 2, dropBlur: 4 });
+        p.stroke(circlePath(50, 42, 24), "rgba(255,248,214,0.9)", 0.8);
+        p.stroke(circlePath(50, 42, 30.5), p.gold(11, 73), 1.4);
+        for (let i = 0; i < 12; i += 1) {
+            const a = (TAU * i) / 12;
+            const x = 50 + Math.cos(a) * 27.3;
+            const y = 42 + Math.sin(a) * 27.3;
+            p.fill(circlePath(x, y, 0.75), "rgba(255,248,214,0.85)");
+        }
+        // Lacquered roof with upturned eaves.
+        const roof = new Path2D();
+        roof.moveTo(14, 15);
+        roof.quadraticCurveTo(22, 15.5, 30, 11);
+        roof.lineTo(50, 4.5);
+        roof.lineTo(70, 11);
+        roof.quadraticCurveTo(78, 15.5, 86, 15);
+        roof.quadraticCurveTo(80, 19.5, 70, 18);
+        roof.lineTo(30, 18);
+        roof.quadraticCurveTo(20, 19.5, 14, 15);
+        roof.closePath();
+        p.relief(roof, p.linear(0, 4, 0, 20, ["#ff8a6a", "#c0141a", "#5a0208"]), { depth: 1.4, dropBlur: 3 });
+        p.stroke(roof, p.gold(4, 20), 1.1);
+        p.gem(circlePath(50, 6.5, 1.8), 50, 6.5, 1.8, AMBER_GEM);
+        ribbon(p, "GIROS GRATIS", 69, ["#a898ff", "#4030b8", "#120a48"], 12.5);
+        p.sparkle(24, 30, 3.4);
+        p.sparkle(78, 52, 2.6);
+    }
+
     const SYMBOL_ART = {
         KOI: (p) => { const outer = tile(p, THEMES.KOI); drawKoiGold(p); finishTile(p, outer); },
         KOHAKU: (p) => { const outer = tile(p, THEMES.KOHAKU); drawKohaku(p); finishTile(p, outer); },
@@ -1290,6 +1369,7 @@
         LOTUS: (p) => { const outer = tile(p, THEMES.LOTUS); drawLotus(p); finishTile(p, outer); },
         LANTERN: (p) => { const outer = tile(p, THEMES.LANTERN); drawLantern(p); finishTile(p, outer); },
         WILD: (p) => { const outer = tile(p, THEMES.WILD); drawWild(p); finishTile(p, outer); },
+        SCATTER: (p) => { const outer = tile(p, THEMES.SCATTER); drawScatter(p); finishTile(p, outer); },
         A: (p) => drawLetter(p, "A"),
         K: (p) => drawLetter(p, "K"),
         Q: (p) => drawLetter(p, "Q"),
@@ -1417,10 +1497,11 @@
     // ------------------------------------------------------------ coins
 
     /*
-     * Coin of fortune: a sculpted gold rim around a coloured glass window
+     * Coin of fortune: a sculpted metal rim around a coloured glass window
      * where the game writes the value. A faint koi swims inside the glass.
-     * Credit coins can carry a gem on top (jade, ruby or sapphire) that drops
-     * into the pot of its colour; the jackpot coin is amethyst.
+     * Gold coins have a gold rim. Jade, red and blue coins are of their
+     * pot's colour all over, rim included, and drop into that pot; the
+     * jackpot coin is amethyst in gold.
      */
     const COIN_STYLES = {
         gold: {
@@ -1447,6 +1528,24 @@
             glass: [[0, "#8a18b8"], [0.6, "#3a0650"], [1, "#12011a"]],
             wisps: ["rgba(255,200,120,0.9)", "rgba(255,110,220,0.75)", "rgba(255,240,200,0.7)"],
             gem: ["#ffffff", "#ff9ae8", "#b0108a", "#40022e"], glow: "rgba(255,120,230,0.75)",
+        },
+    };
+
+    // Metal of the rim and of the top medallion, per coin kind.
+    const COIN_METALS = {
+        gold: { color: [1.0, 0.74, 0.3], stops: GOLD },
+        jackpot: { color: [1.0, 0.74, 0.3], stops: GOLD },
+        jade: {
+            color: [0.32, 1.0, 0.66],
+            stops: [[0, "#effff6"], [0.16, "#7affc0"], [0.4, "#0b7a4a"], [0.54, "#a8ffd6"], [0.76, "#055a34"], [1, "#3ad690"]],
+        },
+        red: {
+            color: [1.0, 0.36, 0.3],
+            stops: [[0, "#fff2ee"], [0.16, "#ff8070"], [0.4, "#a8120c"], [0.54, "#ffa898"], [0.76, "#7a0806"], [1, "#e8402e"]],
+        },
+        blue: {
+            color: [0.44, 0.66, 1.0],
+            stops: [[0, "#f0f7ff"], [0.16, "#80bcff"], [0.4, "#103a9a"], [0.54, "#b0d4ff"], [0.76, "#0a2670"], [1, "#3a7ae8"]],
         },
     };
 
@@ -1512,7 +1611,8 @@
         ctx.restore();
         p.innerShadow(glass, "rgba(0,0,0,0.9)", 3, 0, 1.8);
         p.stroke(glass, "rgba(255,248,214,0.85)", 0.6);
-        placeSculpt(p, COIN_RIM_SCENE);
+        const metal = COIN_METALS[kind];
+        placeSculpt(p, { ...COIN_RIM_SCENE, name: `coin-rim-${kind}`, materials: [{ color: metal.color, metal: true, gloss: 60, spec: 0.9 }] });
         // Gems: one large on top, four small around the rim.
         [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4].forEach((a) => {
             const x = 50 + Math.cos(a) * 39.5;
@@ -1520,12 +1620,55 @@
             p.gem(circlePath(x, y, 2.2), x, y, 2.2, style.gem);
         });
         p.glow(50, 11, 10, style.glow);
-        p.relief(circlePath(50, 11, 7.6), p.gold(3, 19), { depth: 1, dropBlur: 2.5 });
+        p.relief(circlePath(50, 11, 7.6), p.linear(0, 3, 0, 19, metal.stops), { depth: 1, dropBlur: 2.5 });
         p.gem(polyPath([[50, 4.4], [55.6, 11], [50, 17.6], [44.4, 11]]), 50, 11, 6, style.gem);
         p.sparkle(30, 26, 3.2);
         if (kind === "jackpot") {
             [[12, 30, 3.4], [88, 34, 3], [86, 76, 2.4], [14, 74, 2.6]].forEach(([x, y, r]) => p.sparkle(x, y, r));
         }
+        return element;
+    }
+
+    // The red pot's multiplier: a red lacquer token in a gold ring, set with
+    // rubies; the game writes its value on it.
+    function drawMultToken(size) {
+        const { element, ctx, p } = surface(size, size);
+        ctx.save();
+        p.shadow("rgba(0,0,0,0.7)", 5, 0, 2.5);
+        p.fill(circlePath(50, 50, 44), "#000");
+        ctx.restore();
+        const ring = new Path2D();
+        ring.arc(50, 50, 44, 0, TAU);
+        ring.arc(50, 50, 35, 0, TAU, true);
+        p.relief(ring, p.gold(6, 94), { depth: 2.2, drop: false });
+        for (let i = 0; i < 16; i += 1) {
+            const a = (TAU * i) / 16;
+            p.fill(circlePath(50 + Math.cos(a) * 39.5, 50 + Math.sin(a) * 39.5, 1.1), i % 2 ? "rgba(90,40,4,0.75)" : "rgba(255,248,214,0.9)");
+        }
+        const face = circlePath(50, 50, 35);
+        p.fill(face, p.radial(44, 40, 44, ["#ff7a60", "#d01a14", "#6a0204", "#2a0002"], 50, 50));
+        ctx.save();
+        ctx.clip(face);
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < 12; i += 1) {
+            ctx.save();
+            ctx.translate(50, 50);
+            ctx.rotate((TAU * i) / 12);
+            p.fill(polyPath([[0, 0], [-4, -40], [4, -40]]), "rgba(255,160,90,0.1)");
+            ctx.restore();
+        }
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = p.linear(0, 15, 0, 85, ["rgba(255,255,255,0.32)", "rgba(255,255,255,0)", "rgba(0,0,0,0.3)"]);
+        ctx.fillRect(10, 10, 80, 80);
+        ctx.restore();
+        p.innerShadow(face, "rgba(0,0,0,0.85)", 4, 0, 2);
+        [0, 1, 2, 3].forEach((i) => {
+            const a = (TAU * i) / 4 - Math.PI / 2;
+            const x = 50 + Math.cos(a) * 39.5;
+            const y = 50 + Math.sin(a) * 39.5;
+            p.gem(circlePath(x, y, 3), x, y, 3, RUBY_GEM);
+        });
+        p.sparkle(30, 28, 3.4);
         return element;
     }
 
@@ -2601,6 +2744,7 @@
             coins,
             coinPreview: composeOrb(orbHalo, coins.gold, "#ffc040"),
             coinPreviewJackpot: composeOrb(orbHalo, coins.jackpot, "#c070ff"),
+            multToken: drawMultToken(SYMBOL_SIZE),
             pots,
             heaps,
             seal: drawSeal,

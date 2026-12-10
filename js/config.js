@@ -30,6 +30,7 @@
         J:       { name: "Sello J",           tier: "low"  },
         WILD:    { name: "Comodín (WILD)",    tier: "special" },
         COIN:    { name: "Moneda de la Fortuna", tier: "special" },
+        SCATTER: { name: "Puerta de la Luna", tier: "special" },
     };
 
     // Line pays, as multiples of the LINE bet (total bet / 20), for 3, 4 and 5
@@ -52,17 +53,40 @@
 
     // Symbol weights per reel. Each cell is drawn independently from its
     // reel's table, so a weight / sum is the chance of that symbol in a cell.
-    // WILD only appears on reels 2, 3 and 4.
+    // WILD only appears on reels 2, 3 and 4. A reel shows at most one
+    // SCATTER: a second one is drawn again.
     const BASE_WEIGHTS = [
-        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 0, COIN: 13 },
-        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 3, COIN: 13 },
-        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 3, COIN: 13 },
-        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 3, COIN: 13 },
-        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 0, COIN: 13 },
+        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 0, COIN: 13, SCATTER: 2.7 },
+        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 3, COIN: 13, SCATTER: 2.7 },
+        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 3, COIN: 13, SCATTER: 2.7 },
+        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 3, COIN: 13, SCATTER: 2.7 },
+        { KOI: 3, KOHAKU: 4, TURTLE: 5, LOTUS: 8, LANTERN: 8, A: 15, K: 15, Q: 16, J: 16, WILD: 0, COIN: 13, SCATTER: 2.7 },
     ];
 
+    // Free games. Three, four or five SCATTERs anywhere award them and pay a
+    // multiple of the total bet. Free games are played at the bet that won
+    // them and cost nothing. Their reels land more coins, and many more of
+    // them are coloured, so the pots fill faster, and line pays are doubled.
+    // Three or more SCATTERs in a free game add the same number of free games
+    // again. The coin bonus can start during free games; the free games
+    // resume after it.
+    const FREE_GAMES = {
+        awards: { 3: 8, 4: 12, 5: 20 },
+        pays: { 3: 2, 4: 10, 5: 50 },
+        weights: [
+            { KOI: 4, KOHAKU: 5, TURTLE: 6, LOTUS: 8, LANTERN: 8, A: 14, K: 14, Q: 15, J: 15, WILD: 0, COIN: 17, SCATTER: 2.4 },
+            { KOI: 4, KOHAKU: 5, TURTLE: 6, LOTUS: 8, LANTERN: 8, A: 14, K: 14, Q: 15, J: 15, WILD: 4, COIN: 17, SCATTER: 2.4 },
+            { KOI: 4, KOHAKU: 5, TURTLE: 6, LOTUS: 8, LANTERN: 8, A: 14, K: 14, Q: 15, J: 15, WILD: 4, COIN: 17, SCATTER: 2.4 },
+            { KOI: 4, KOHAKU: 5, TURTLE: 6, LOTUS: 8, LANTERN: 8, A: 14, K: 14, Q: 15, J: 15, WILD: 4, COIN: 17, SCATTER: 2.4 },
+            { KOI: 4, KOHAKU: 5, TURTLE: 6, LOTUS: 8, LANTERN: 8, A: 14, K: 14, Q: 15, J: 15, WILD: 0, COIN: 17, SCATTER: 2.4 },
+        ],
+        colors: { gold: 76, jade: 8, red: 8, blue: 8 },
+        // Line pays during free games are multiplied by this.
+        lineMultiplier: 2,
+    };
+
     // Coins. Every coin shows a credit value or a jackpot. In the base game a
-    // credit coin can carry a coloured gem: jade, ruby or sapphire. Each gem
+    // credit coin can be jade, red or blue instead of gold: a coloured coin
     // drops into the pot of its colour.
     const COIN = {
         values: [
@@ -77,39 +101,46 @@
             { jackpot: "MINOR", weight: 0.6 },
             { jackpot: "MAJOR", weight: 0.12 },
         ],
-        // Gem of a base game credit coin. Bonus coins are always plain gold.
-        colors: { gold: 94, jade: 2, red: 2, blue: 2 },
+        // Colour of a base game credit coin. Bonus coins are always gold.
+        colors: { gold: 91, jade: 3, red: 3, blue: 3 },
     };
 
-    // The three pots above the reels. Every gem that lands adds one drop to
-    // its pot. When the bonus starts, each pot opens with a chance that grows
-    // with its level; a full pot always opens. An open pot empties; a closed
-    // one keeps its drops for the next bonus.
+    // The three pots above the reels. Every coloured coin that lands drops
+    // into the pot of its colour and fills it by one. A full pot starts the
+    // coin bonus with its feature, and empties.
     const POTS = {
         order: ["jade", "red", "blue"],
-        capacity: 30,
-        // Chance that a pot opens: base + (1 - base) * (level / capacity)^curve.
-        base: 0.05,
-        curve: 2.2,
-        // Red pot: the whole bonus prize is multiplied by one of these.
+        capacity: 40,
+        // Jade pot: reserve spins, used one by one when the respins run out.
+        reserveSpins: 3,
+        // Red pot: multiplier cells on each screen. A coin that lands on one
+        // is multiplied by its value; the multiplier then moves to another
+        // empty cell with a new value.
+        markers: 2,
+        // Chance that a multiplier cell lands a coin on a respin (an empty cell
+        // without a multiplier uses BONUS.respinChance).
+        markerChance: 0.14,
         multipliers: [
-            { value: 2, weight: 65 },
-            { value: 3, weight: 27 },
-            { value: 5, weight: 8 },
+            { value: 2,  weight: 40 },
+            { value: 3,  weight: 27 },
+            { value: 4,  weight: 16 },
+            { value: 5,  weight: 12 },
+            { value: 10, weight: 5 },
         ],
     };
 
-    // Coin bonus (Hold & Spin on an extended screen).
+    // Coin bonus (Hold & Spin on an extended screen). It starts with 6 coins
+    // on the board or with a full pot; a full pot pours gold coins onto the
+    // board until there are 6.
     const BONUS = {
         trigger: 6,          // coins on the base board needed to start the bonus
         respins: 3,          // respins granted, reset each time a new coin lands
-        extraRespins: 5,     // with the jade pot open
         rows: 6,             // rows of the extended screen
         startRows: 3,        // rows open when the bonus starts (the base board)
         // Coins on a screen needed to unlock its 4th, 5th and 6th rows. Each
         // unlock also resets the respins.
         unlock: [10, 14, 19],
-        respinChance: 0.048, // chance that an empty open cell lands a coin on a respin
+        respinChance: 0.0465, // chance that an empty open cell lands a coin on a respin
     };
 
     // Fixed jackpot meters, as multiples of the TOTAL bet. Filling all 30
@@ -140,5 +171,5 @@
         bigWinMultiple: 15, // a win of at least this many total bets is a "big win"
     };
 
-    return { REELS, ROWS, SYMBOLS, PAYTABLE, BASE_WEIGHTS, COIN, POTS, BONUS, JACKPOTS, PAYLINES, DEMO };
+    return { REELS, ROWS, SYMBOLS, PAYTABLE, BASE_WEIGHTS, FREE_GAMES, COIN, POTS, BONUS, JACKPOTS, PAYLINES, DEMO };
 }));
