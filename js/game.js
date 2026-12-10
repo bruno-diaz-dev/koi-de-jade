@@ -557,6 +557,10 @@
     sparkParticles.blendMode = PIXI.BLEND_MODES.ADD;
     fxWorld.addChild(coinParticles, shardParticles, glowParticles, sparkParticles);
     world.addChild(fxWorld);
+    // In front of the particles: the plaque and prize of a jackpot cinematic,
+    // so its rain of coins falls behind them.
+    const cinemaFront = new PIXI.Container();
+    world.addChild(cinemaFront);
 
     const designSize = { w: DESIGN.wide.w, h: DESIGN.wide.h };
 
@@ -1704,6 +1708,10 @@
             all: $("forceAllBtn"),
             free: $("forceFreeBtn"),
         },
+        previewButtons: {
+            MAJOR: $("previewMajorBtn"),
+            GRAND: $("previewGrandBtn"),
+        },
         mute: $("muteBtn"),
         music: $("musicBtn"),
         fullscreen: $("fullscreenBtn"),
@@ -1742,7 +1750,12 @@
         dom.denom.disabled = betLocked;
         if (betLocked) closeDenomMenu();
         dom.refill.disabled = !idle;
-        Object.values(dom.forceButtons).forEach((button) => { button.disabled = !idle || auto; });
+        Object.entries(dom.forceButtons).forEach(([kind, button]) => {
+            button.disabled = !idle || auto;
+            const price = button.querySelector(".force-cost");
+            if (price) price.textContent = `Cuesta ${fmt(spinCost(kind))}`;
+        });
+        Object.values(dom.previewButtons).forEach((button) => { button.disabled = !idle || auto; });
         dom.demo.disabled = !idle || auto;
         if (dom.demo.disabled) closeDemoMenu();
         dom.auto.disabled = !auto && !idle;
@@ -2851,7 +2864,8 @@
                 for (let row = 0; row < BONUS.rows; row += 1) column.push(new BonusCell(this, reel, row));
                 this.cells.push(column);
             }
-            // Seals over the locked rows, each showing the coins that open it.
+            // Seals over the locked rows, each showing how many coins are
+            // still missing to open it.
             this.seals = [];
             for (let row = 0; row < BONUS.rows - BONUS.startRows; row += 1) {
                 const seal = new PIXI.Container();
@@ -2865,13 +2879,13 @@
                 const sprite = new PIXI.Sprite(t.seal);
                 sprite.anchor.set(0.5);
                 sprite.scale.set(0.5);
-                const small = makeText("DESBLOQUEA CON", STYLES.sealSmall);
+                const small = makeText("FALTAN", STYLES.sealSmall);
                 small.y = -15;
                 const big = makeText(`${this.threshold(row)} MONEDAS`, STYLES.sealCount);
                 big.y = 11;
                 seal.addChild(glow, sprite, small, big);
                 this.sealLayer.addChild(seal);
-                this.seals.push({ seal, glow, row });
+                this.seals.push({ seal, glow, row, small, big, missing: this.threshold(row), flash: 0 });
                 this.cells.forEach((column) => { column[row].container.visible = false; });
             }
             this.total = totalPlate(380);
@@ -2891,7 +2905,8 @@
                 this.aura.alpha = 0.26 + 0.1 * Math.sin(time * 0.0014 + index);
                 const next = this.seals.find((entry) => entry.seal.visible && entry.row === BONUS.rows - this.openRows - 1);
                 this.seals.forEach((entry) => {
-                    entry.glow.alpha = entry === next ? 0.22 + 0.16 * Math.sin(time * 0.005) : 0;
+                    entry.flash = Math.max(0, entry.flash - dt * 2.5);
+                    entry.glow.alpha = (entry === next ? 0.22 + 0.16 * Math.sin(time * 0.005) : 0) + 0.6 * entry.flash;
                 });
             };
             tickers.add(this.tick);
@@ -2922,6 +2937,7 @@
         start(coins) {
             coins.forEach((coin) => this.cells[coin.reel][coin.row].reset(coin.value));
             this.count = coins.length;
+            this.updateSeals(false);
         }
 
         isOpen(row) { return row >= BONUS.rows - this.openRows; }
@@ -2950,7 +2966,26 @@
             tween(320, (p) => { edge.alpha = 0.85 * (1 - p); }, easeOutQuad).then(() => edge.destroy());
         }
 
+        // Each seal counts down the coins still missing to open its row.
+        updateSeals(animate) {
+            this.seals.forEach((entry) => {
+                if (!entry.seal.visible) return;
+                const missing = Math.max(0, this.threshold(entry.row) - this.count);
+                if (missing === entry.missing && entry.big.text) return;
+                const changed = missing !== entry.missing;
+                entry.missing = missing;
+                entry.small.text = missing === 0 ? "¡SE ABRE!" : missing === 1 ? "FALTA" : "FALTAN";
+                entry.big.text = missing === 0 ? "¡YA!" : missing === 1 ? "1 MONEDA" : `${missing} MONEDAS`;
+                if (animate && changed) {
+                    entry.flash = 1;
+                    tween(320, (p) => entry.big.scale.set(1 + 0.35 * Math.sin(p * Math.PI)), easeLinear);
+                }
+            });
+            if (animate) Sound.play("sealTick");
+        }
+
         showCount() {
+            this.updateSeals(true);
             this.countMeter.showText(`${this.count} / ${BONUS_CELLS} MONEDAS`, 0xffd98a);
         }
 
@@ -3183,6 +3218,150 @@
         }
     }
 
+    // ------------------------------------------------------------ jackpot cinematic
+
+    const JACKPOT_DEPTH = { MINI: 0, MINOR: 1, MAJOR: 2, GRAND: 3 };
+    const bigPlaques = {};
+    function bigPlaque(level) {
+        if (!bigPlaques[level]) bigPlaques[level] = tex(art.plaque(level, 560, 124, 2));
+        return bigPlaques[level];
+    }
+
+    // A firework somewhere on the screen, in world coordinates.
+    function firework(tints, quiet) {
+        const half = (bannerRoot.designWidth || 1000) * 0.44;
+        const x = bannerRoot.x + (Math.random() * 2 - 1) * half;
+        const y = bannerRoot.y - 40 + (Math.random() * 2 - 1) * 250;
+        const tint = tints[Math.floor(Math.random() * tints.length)];
+        burst(x, y, tint, reducedMotion ? 14 : 34);
+        burst(x, y, 0xffffff, 8);
+        ring(x, y, tint, 22, 80 + Math.random() * 70);
+        if (!quiet) Sound.play("firework");
+    }
+
+    /*
+     * A jackpot takes over the screen: the lights go down over a drum roll,
+     * then the jackpot plaque slams in with the announcer, rays, fireworks
+     * and a rain of coins while the prize counts up. Each level lasts longer
+     * and makes more noise than the one below; the GRAND brings a fanfare,
+     * colour flashes, shock waves and non-stop fireworks.
+     */
+    async function jackpotCinematic(level, amount, options) {
+        const o = options || {};
+        const depth = JACKPOT_DEPTH[level] || 0;
+        const grand = level === "GRAND";
+        const tint = JACKPOT_TINT[level];
+        const quick = game.turbo || game.autoLeft ? 0.75 : 1;
+        const center = { x: bannerRoot.x, y: bannerRoot.y };
+        bannerOpen = true;
+        flashPlaque(level);
+        const parts = bannerLayer(tint);
+        const { content, shade, raysBack, raysFront, halo } = parts;
+        raysBack.alpha = 0;
+        raysFront.alpha = 0;
+        halo.alpha = 0;
+        content.alpha = 0;
+        cinemaFront.addChild(content);
+        content.position.set(bannerRoot.x, bannerRoot.y);
+
+        // 1. The lights go down over a drum roll.
+        Sound.play("jackpotRise", depth);
+        const riseMs = (900 + depth * 350) * quick;
+        let pulses = 0;
+        await tween(riseMs, (p) => {
+            shade.alpha = Math.min(1, p * 2.5);
+            halo.alpha = 0.5 * p;
+            const due = Math.floor(p * (4 + depth * 2));
+            while (pulses < due) {
+                pulses += 1;
+                ring(center.x, center.y - 30, tint, 14 + depth * 4, 60 + pulses * 18);
+                shake(2 + pulses * (0.6 + depth * 0.3), 160);
+                if (grand && pulses % 2 === 0) flashScreen(0.18, JACKPOT_TINT[JACKPOT_ORDER[pulses % 4]]);
+            }
+        }, easeInQuad, "banner");
+
+        // 2. The plaque slams in.
+        const plaque = new PIXI.Sprite(bigPlaque(level));
+        plaque.anchor.set(0.5);
+        plaque.scale.set(0.5);
+        plaque.y = -36;
+        const name = makeText(level, STYLES.bannerTitle);
+        name.y = plaque.y - 6;
+        name.scale.set(Math.min(1, 360 / Math.max(1, name.width)));
+        const kicker = makeText(o.full ? "¡PANTALLA COMPLETA!" : o.boost > 1 ? `JACKPOT ×${o.boost}` : "¡JACKPOT!", STYLES.bannerKicker);
+        kicker.y = plaque.y - 86;
+        const amountText = makeText(fmt(0), STYLES.bannerAmount);
+        amountText.y = 92;
+        content.addChild(plaque, name, kicker, amountText);
+        Sound.play("jackpot");
+        if (grand) Sound.play("grandFanfare");
+        Sound.speak(`${level[0]}${level.slice(1).toLowerCase()} jackpot!`);
+        flashScreen(grand ? 0.95 : 0.6 + depth * 0.1, 0xffffff);
+        shake(10 + depth * 5, 700 + depth * 200);
+        ring(center.x, center.y - 30, 0xffffff, 30, 200 + depth * 60);
+        ring(center.x, center.y - 30, tint, 30, 140 + depth * 40);
+        coinBurst(center.x, center.y + 30, 24 + depth * 14, 2.6);
+        fountainRate = grand ? 190 : 45 + depth * 40;
+        await tween(420, (p) => {
+            content.alpha = Math.min(1, p * 3);
+            content.scale.set(2.6 - 1.6 * easeOutBack(p));
+            raysBack.alpha = 0.55 * p;
+            raysFront.alpha = 0.3 * p;
+        }, easeLinear);
+
+        // 3. Fireworks, waves and the prize counting up, until the hold ends
+        // or the player skips it.
+        const tints = grand ? [0xff5a3a, 0xffd24d, 0xc07aff, 0x5ab8ff, 0x5aff9a, 0xffffff] : [tint, 0xffd24d, 0xffffff];
+        const perSecond = grand ? 9 : 1.2 + depth * 1.6;
+        let fireClock = 0;
+        let waveClock = 0;
+        let colorClock = 0;
+        let colorIndex = 0;
+        const effects = (dt, time) => {
+            fireClock += dt * perSecond;
+            while (fireClock >= 1) { fireClock -= 1; firework(tints, Math.random() < 0.4); }
+            plaque.scale.set(0.5 * (1 + 0.04 * Math.sin(time * 0.012)));
+            name.rotation = Math.sin(time * 0.004) * 0.02;
+            if (grand) {
+                waveClock += dt;
+                if (waveClock > 0.45) {
+                    waveClock = 0;
+                    ring(center.x, center.y - 30, tints[Math.floor(Math.random() * tints.length)], 26, 260);
+                    shake(5, 200);
+                }
+                colorClock += dt;
+                if (colorClock > 0.3) {
+                    colorClock = 0;
+                    colorIndex = (colorIndex + 1) % JACKPOT_ORDER.length;
+                    raysBack.tint = JACKPOT_TINT[JACKPOT_ORDER[colorIndex]];
+                    halo.tint = raysBack.tint;
+                }
+            }
+        };
+        tickers.add(effects);
+        let lastTick = 0;
+        const ticking = (dt, time) => {
+            if (time - lastTick > 70) { lastTick = time; Sound.play(Math.random() < 0.4 ? "coin" : "tick"); }
+        };
+        tickers.add(ticking);
+        const holdMs = (grand ? 5200 : 1700 + depth * 700) * quick;
+        const counting = tween(holdMs * 0.6, (p) => { amountText.text = fmt(amount * p); }, easeOutCubic, "banner").then(() => {
+            tickers.delete(ticking);
+            amountText.text = fmt(amount);
+            Sound.play("collect", 12);
+            tween(360, (p) => amountText.scale.set(1 + 0.3 * Math.sin(p * Math.PI)), easeLinear);
+            if (grand) { Sound.play("cheer"); flashScreen(0.5, 0xffd24d); shake(12, 600); }
+        });
+        await wait(holdMs, "banner");
+        await counting;
+        tickers.delete(ticking);
+        tickers.delete(effects);
+        fountainRate = 0;
+        await tween(300, (p) => { parts.layer.alpha = 1 - p; content.alpha = 1 - p; }, easeLinear);
+        content.destroy({ children: true });
+        parts.close();
+    }
+
     // Every coin of a screen flies into the plate; returns the screen total.
     async function collectBoard(boardView, screen, plate, startAt) {
         let total = startAt || 0;
@@ -3204,11 +3383,7 @@
             step += 1;
             if (coin.value.jackpot) {
                 await arrival;
-                flashPlaque(coin.value.jackpot);
-                await banner({
-                    kicker: coin.boost > 1 ? `JACKPOT ×${coin.boost}` : "JACKPOT", title: coin.value.jackpot, amount: coin.credits, duration: 900,
-                    sound: "jackpot", tint: JACKPOT_TINT[coin.value.jackpot], fountain: coin.value.jackpot === "MAJOR" || coin.boost > 1,
-                });
+                await jackpotCinematic(coin.value.jackpot, coin.credits, { boost: coin.boost });
             } else {
                 arrivals.push(arrival);
                 await wait(120 * speed(), "banner");
@@ -3216,13 +3391,9 @@
         }
         await Promise.all(arrivals);
         if (screen.full) {
-            flashPlaque("GRAND");
             total += screen.grandBonus;
             plate.amount.text = fmt(total);
-            await banner({
-                kicker: "PANTALLA COMPLETA", title: "¡GRAND!", subtitle: `Las ${BONUS_CELLS} monedas suman el jackpot GRAND`,
-                amount: screen.grandBonus, duration: 2600, fountain: true, sound: "jackpot", tint: JACKPOT_TINT.GRAND,
-            });
+            await jackpotCinematic("GRAND", screen.grandBonus, { full: true });
         }
         return total;
     }
@@ -3562,20 +3733,26 @@
         all: "Giro de prueba: cae una moneda de cada color y llena las tres ollas",
     };
 
+    // Price of a spin: a normal bet, or the price of a forced test spin.
+    function spinCost(force) {
+        return force && DEMO.forceCost[force] ? DEMO.forceCost[force] * bet() : bet();
+    }
+
     async function playRound(force) {
         if (game.busy || game.state !== "IDLE") return;
-        if (game.balance < bet()) {
-            setMessage("Saldo insuficiente. Pulsa «Recargar» o baja la apuesta.", "warn");
+        const cost = spinCost(force);
+        if (game.balance < cost) {
+            setMessage(force ? `Saldo insuficiente: probar esta función cuesta ${fmt(cost)}. Pulsa «Recargar» o baja la apuesta.` : "Saldo insuficiente. Pulsa «Recargar» o baja la apuesta.", "warn");
             Sound.play("error");
             stopAuto();
             return;
         }
         game.busy = true;
         clearWinDisplay();
-        game.balance -= bet();
+        game.balance -= cost;
         game.roundWin = 0;
         updateHUD();
-        if (force) setMessage(FORCE_MESSAGES[force], "feature");
+        if (force) setMessage(`${FORCE_MESSAGES[force]} · costó ${fmt(cost)}`, "feature");
         else setMessage(game.autoLeft ? `Giro automático · quedan ${game.autoLeft}` : "Buena suerte…", "");
         // A pot test leaves the pot one coin short of full.
         (POT_FORCES[force] || []).forEach((kind) => {
@@ -3843,6 +4020,32 @@
         });
     });
 
+    // Plays a jackpot cinematic on its own: nothing is wagered or credited.
+    async function previewJackpot(level) {
+        if (game.busy || game.state !== "IDLE") return;
+        game.busy = true;
+        setState("BONUS");
+        setMessage(`Vista previa del jackpot ${level}: no cuesta ni paga nada`, "feature");
+        try {
+            await jackpotCinematic(level, JACKPOTS[level] * bet(), { full: level === "GRAND" });
+        } catch (error) {
+            console.error(error);
+        }
+        game.busy = false;
+        setState("IDLE");
+        setMessage(IDLE_MESSAGE, "");
+        updateHUD();
+    }
+
+    Object.entries(dom.previewButtons).forEach(([level, button]) => {
+        button.addEventListener("click", () => {
+            Sound.unlock();
+            Sound.play("click");
+            closeDemoMenu();
+            previewJackpot(level);
+        });
+    });
+
     function renderMute() {
         const isMuted = Sound.isMuted();
         dom.mute.setAttribute("aria-pressed", String(isMuted));
@@ -4011,7 +4214,7 @@
     setTimeout(() => ensureBonusTextures(), 900);
 
     // Exposed for manual testing from the browser console.
-    window.KoiDeJade = { game, reels, pots, playRound, startAuto, quickStop, closeSplash };
+    window.KoiDeJade = { game, reels, pots, playRound, startAuto, quickStop, closeSplash, previewJackpot };
     // Voices load asynchronously in some browsers; ask early.
     if (window.speechSynthesis) window.speechSynthesis.getVoices();
 }());

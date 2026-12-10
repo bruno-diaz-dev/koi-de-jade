@@ -108,15 +108,24 @@ the music, because browsers only allow audio after a user gesture.
     column. A clack and a flash of the screen's edge mark the end of every
     respin, also in turbo;
   - 10, 14 and 19 coins on a screen break the seals over rows 4, 5 and 6. Each
-    row that opens also resets the respins;
+    seal counts down the coins still missing to open it ("FALTAN 3 MONEDAS")
+    and updates with a flash every time new coins land. Each row that opens
+    also resets the respins;
   - the bonus ends when every screen runs out of respins and extra spins or
     fills all 30 cells. Every coin is then collected, and filling all 30 cells
     of a screen adds the GRAND to that screen;
   - with two screens, each screen's total flies into the bonus total.
+- **Jackpot cinematic.** Every jackpot that is collected takes over the
+  screen: the lights go down over a drum roll, then its plaque slams in with
+  the announcer ("Major jackpot!"), rays, fireworks and a rain of coins while
+  the prize counts up. Each level lasts longer and makes more noise than the
+  one below. The GRAND adds a fanfare with gongs, colour flashes, shock waves,
+  non-stop fireworks and a crowd cheer. A click skips it.
 
 The announcer's voice is a set of recorded clips in `js/voice.js`: "Extra
 spin!", "Extra spins!", "Multipliers!", "Double screen!", "Free games!" and
-"More free games!". They were generated with the Microsoft neural voice
+"More free games!", and "Mini jackpot!", "Minor jackpot!", "Major jackpot!"
+and "Grand jackpot!". They were generated with the Microsoft neural voice
 `en-US-GuyNeural`, slightly faster and higher than normal, and are embedded
 as base64 MP3 so they also play from a local file. They play over a crowd
 cheer with a presence boost, a short echo and the hall reverb, and follow the
@@ -139,11 +148,25 @@ The **Probar funciones** menu in the top bar forces the next spin:
   fills and starts the bonus with its feature.
 - **Llenar las tres ollas**: one coin of each colour fills all three pots.
 
-Forced spins cost a normal bet and are labelled as test spins. They are not
-part of the RTP measurement.
+Forcing a feature costs a multiple of the total bet, set in
+`DEMO.forceCost`, and each button shows its price for the current bet. With
+the cheapest bet ($2.50):
+
+| Forced feature | Price |
+|---|---|
+| Giros gratis | 50 × bet ($125.00) |
+| Bono de monedas | 40 × bet ($100.00) |
+| Llenar una olla (any of the three) | 60 × bet ($150.00) |
+| Llenar las tres ollas | 80 × bet ($200.00) |
+
+Forced spins are labelled as test spins and are not part of the RTP
+measurement.
+
+The same menu also has **Ver jackpot MAJOR** and **Ver jackpot GRAND**, which
+play the jackpot cinematic on its own. They cost and pay nothing.
 
 The browser console also exposes `window.KoiDeJade` (`game`, `reels`, `pots`,
-`playRound`, `startAuto`, `quickStop`, `closeSplash`) for manual testing.
+`playRound`, `startAuto`, `quickStop`, `closeSplash`, `previewJackpot`) for manual testing.
 
 ## Game states
 
@@ -236,7 +259,7 @@ change.
 | `BONUS.rows`, `BONUS.startRows`, `BONUS.unlock` | Size of the extended screen, rows open at the start, and the coins that unlock each further row (10, 14, 19). |
 | `BONUS.respinChance` | Chance that an empty open cell lands a coin on a respin. The strongest lever for bonus RTP and full screens. |
 | `JACKPOTS` | MINI, MINOR, MAJOR and GRAND, in multiples of the total bet. |
-| `DEMO` | Starting balance and refill (in centavos), denominations, credits per spin, auto spin counts and the big win threshold. |
+| `DEMO` | Starting balance and refill (in centavos), denominations, credits per spin, auto spin counts, the big win threshold and the price of forced test spins (`forceCost`). |
 
 ## Project structure
 

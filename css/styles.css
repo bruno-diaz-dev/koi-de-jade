@@ -127,6 +127,7 @@ body[data-state="BONUS"] { --accent: #ffb04a; }
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
 }
 .demo-menu p { margin: 0 0 10px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.demo-menu .force-cost { display: block; margin-top: 2px; font-style: normal; font-size: 12px; font-weight: 800; color: #ffd24d; }
 .demo-menu button {
     display: grid;
     width: 100%;

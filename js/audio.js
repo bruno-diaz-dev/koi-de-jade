@@ -204,6 +204,10 @@
         musicDuck.gain.setTargetAtTime(1, now + seconds, 0.5);
     }
 
+    function setTimeoutSafe(fn, seconds) {
+        root.setTimeout(() => { try { fn(); } catch (error) { /* audio is decorative */ } }, seconds * 1000);
+    }
+
     // ------------------------------------------------------------ sound effects
 
     const SOUNDS = {
@@ -413,6 +417,52 @@
                 tone(base, { at, dur: 0.18, vol: 0.035, glide: base * 1.5, attack: 0.03 });
                 tone(base * 1.5, { at: at + 0.22, dur: 0.3, vol: 0.03, glide: base * 1.1, attack: 0.02 });
             });
+        },
+        // A seal counts down one more coin.
+        sealTick() {
+            bell(2349, 0, 0.06, 0.25);
+            tone(1175, { type: "triangle", dur: 0.08, vol: 0.05 });
+        },
+        // Before a jackpot: a drum roll and a rising roar. `level` 0 to 3
+        // (MINI to GRAND) makes it longer and bigger.
+        jackpotRise(level) {
+            const steps = level || 0;
+            const length = 0.9 + steps * 0.35;
+            duck(length + 3, 0.1);
+            noise({ dur: length, vol: 0.1 + steps * 0.03, freq: 180, freqEnd: 5200, q: 0.8, attack: length * 0.85 });
+            tone(55, { dur: length, vol: 0.22, glide: 110 + steps * 40, attack: length * 0.7 });
+            tone(110, { type: "sawtooth", dur: length, vol: 0.04, glide: 440 + steps * 110, attack: length * 0.8, lowpass: 2400 });
+            const hits = Math.round(length * 18);
+            for (let i = 0; i < hits; i += 1) {
+                const at = length * Math.pow(i / hits, 0.8);
+                noise({ at, dur: 0.05, vol: 0.05 + 0.12 * (i / hits), type: "bandpass", freq: 900, q: 1.5, attack: 0.002 });
+                tone(150, { at, dur: 0.06, vol: 0.05 + 0.1 * (i / hits), glide: 80 });
+            }
+        },
+        // A firework: a thump, a crack and a crackling tail.
+        firework(at) {
+            const delay = at || 0;
+            tone(70, { at: delay, dur: 0.35, vol: 0.32, glide: 38, attack: 0.002 });
+            noise({ at: delay, dur: 0.2, vol: 0.16, type: "highpass", freq: 1800, attack: 0.002 });
+            for (let i = 0; i < 10; i += 1) {
+                noise({ at: delay + 0.08 + Math.random() * 0.5, dur: 0.025, vol: 0.05, type: "highpass", freq: 3500 + Math.random() * 3000, attack: 0.002 });
+            }
+        },
+        // The GRAND: a fanfare of rising chords over gongs.
+        grandFanfare() {
+            duck(6, 0.08);
+            const chords = [[0, 4, 7], [5, 9, 12], [7, 11, 14], [12, 16, 19]];
+            chords.forEach((chord, index) => chord.forEach((step) => {
+                const freq = midi(62 + step);
+                const at = index * 0.32;
+                tone(freq, { type: "sawtooth", at, dur: index === 3 ? 1.8 : 0.4, vol: 0.05, lowpass: 3200 });
+                tone(freq / 2, { type: "triangle", at, dur: index === 3 ? 1.8 : 0.4, vol: 0.07 });
+                bell(freq * 2, at, 0.07, 0.9);
+            }));
+            SOUNDS.gong(1);
+            [0.96, 1.6].forEach((at) => setTimeoutSafe(() => SOUNDS.gong(0.8), at));
+            shimmer(1.0, 12, 1175, 0.05);
+            tone(41, { dur: 2.4, vol: 0.4, glide: 30 });
         },
         // The second screen of the blue pot unfolds.
         unfold() {

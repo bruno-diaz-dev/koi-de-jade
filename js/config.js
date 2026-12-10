@@ -169,6 +169,9 @@
         defaultBetCredits: 50,
         autoSpinCounts: [10, 25, 50, 100],
         bigWinMultiple: 15, // a win of at least this many total bets is a "big win"
+        // Price of a forced test spin from the "Probar funciones" menu, as a
+        // multiple of the total bet: a $2.50 spin makes the free games $125.
+        forceCost: { free: 50, bonus: 40, jade: 60, red: 60, blue: 60, all: 80 },
     };
 
     return { REELS, ROWS, SYMBOLS, PAYTABLE, BASE_WEIGHTS, FREE_GAMES, COIN, POTS, BONUS, JACKPOTS, PAYLINES, DEMO };
