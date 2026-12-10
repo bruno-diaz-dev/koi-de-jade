@@ -378,18 +378,32 @@
 
     function skip(tag) {
         for (const item of tweens) {
-            if (item.tag === tag) { tweens.delete(item); item.onUpdate(1); item.resolve(); }
+            if (item.tag === tag) {
+                tweens.delete(item);
+                try { item.onUpdate(1); } catch (error) { console.error(error); }
+                item.resolve();
+            }
         }
         for (const timer of timers) {
             if (timer.tag === tag) { timers.delete(timer); timer.resolve(); }
         }
     }
 
+    // A tween whose update throws (for example on an object destroyed in the
+    // meantime) is dropped and resolved, so one broken animation can never
+    // stop the frame loop and freeze the game.
     function stepTimeline(ms) {
         for (const item of tweens) {
             item.elapsed += ms;
             const progress = Math.min(1, item.elapsed / item.duration);
-            item.onUpdate(item.ease(progress));
+            try {
+                item.onUpdate(item.ease(progress));
+            } catch (error) {
+                console.error(error);
+                tweens.delete(item);
+                item.resolve();
+                continue;
+            }
             if (progress >= 1) { tweens.delete(item); item.resolve(); }
         }
         for (const timer of timers) {
@@ -1612,7 +1626,9 @@
         updateFountain(dt);
         updateBackdrop(elapsedTime, dt);
         Object.values(pots).forEach((pot) => pot.update(elapsedTime));
-        tickers.forEach((callback) => callback(dt, elapsedTime));
+        tickers.forEach((callback) => {
+            try { callback(dt, elapsedTime); } catch (error) { console.error(error); tickers.delete(callback); }
+        });
 
         const pulse = 1 + 0.075 * Math.sin(elapsedTime * 0.012);
         pulsing.forEach((base, object) => object.scale.set(base.x * pulse, base.y * pulse));
@@ -3345,15 +3361,17 @@
         };
         tickers.add(ticking);
         const holdMs = (grand ? 5200 : 1700 + depth * 700) * quick;
+        let pop = Promise.resolve();
         const counting = tween(holdMs * 0.6, (p) => { amountText.text = fmt(amount * p); }, easeOutCubic, "banner").then(() => {
             tickers.delete(ticking);
             amountText.text = fmt(amount);
             Sound.play("collect", 12);
-            tween(360, (p) => amountText.scale.set(1 + 0.3 * Math.sin(p * Math.PI)), easeLinear);
+            pop = tween(360, (p) => amountText.scale.set(1 + 0.3 * Math.sin(p * Math.PI)), easeLinear);
             if (grand) { Sound.play("cheer"); flashScreen(0.5, 0xffd24d); shake(12, 600); }
         });
         await wait(holdMs, "banner");
         await counting;
+        await pop;
         tickers.delete(ticking);
         tickers.delete(effects);
         fountainRate = 0;
